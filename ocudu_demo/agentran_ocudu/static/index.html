@@ -35,7 +35,9 @@
         <div class="sd">Jammer on UL PRBs (channel emulator). <a href="#" id="pre-nb">narrowband</a> · <a href="#" id="pre-wb">wideband</a> preset</div>
         <div class="row">PRB <input id="i-start" type="number" value="20" min="0" max="105"> to <input id="i-stop" type="number" value="35" min="0" max="105"></div>
         <div class="row" style="margin-top:4px">INR <input id="i-inr" type="number" value="25" min="0" max="40"> dB
-          <button id="b-jam" class="danger">Jammer ON</button></div></div>
+          <button id="b-jam" class="danger">Jammer ON</button></div>
+        <div class="row" style="margin-top:6px"><button id="b-rjam">Random jammer: off</button>
+          <span class="note" id="rj-st">moves / changes the jammer by itself every 1-2.5 min</span></div></div>
       <div class="step" id="st-3"><div class="sh"><b>3</b>Detect &amp; diagnose</div>
         <div class="sd">Monitor classifies the counters into an alarm type (<a href="#/catalogue">catalogue</a>) → NOC agent works it with that type's SOP.</div>
         <label class="chk"><input type="checkbox" id="c-auto"> auto-run NOC agent on alarm</label>

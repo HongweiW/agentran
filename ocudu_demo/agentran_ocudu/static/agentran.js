@@ -15,7 +15,7 @@ function prbBar(blk, use, elev) {
     if (u > 0.01) s += `<rect x="${x}" y="${40 - 34 * u}" width="4.4" height="${34 * u}" fill="${e ? '#f97316' : '#4ade80'}" opacity=".85"/>`;
     if (e) s += `<rect x="${x}" y="1" width="4.4" height="4" fill="#fb7185"/>`;
   }
-  for (let i = 0; i <= 100; i += 20) s += `<text x="${i * 5}" y="54" fill="#8a96a8" font-size="9">${i}</text>`;
+  for (let i = 0; i <= 100; i += 20) s += `<text x="${i * 5}" y="54" fill="#8a96a8" font-size="11">${i}</text>`;
   return s + '</svg>';
 }
 

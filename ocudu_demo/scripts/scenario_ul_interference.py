@@ -77,8 +77,8 @@ def main():
     c.post(f"{API}/api/interferer", json={"enabled": False})
     c.post(f"{API}/api/agent/clear")
     if not a.skip_baseline:
-        print("Interferer off, learning the clean baseline (20 s)...")
-        time.sleep(20)
+        print("Interferer off, learning the clean baseline (32 s, the capture window is 30 s)...")
+        time.sleep(32)
         r = c.post(f"{API}/api/baseline/capture").json()
         print(f"baseline captured from {r.get('reports')} reports")
     time.sleep(8)

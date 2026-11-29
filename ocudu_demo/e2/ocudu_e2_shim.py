@@ -14,7 +14,7 @@ It turns two raw gNB feeds into "standard-looking" counters:
   1. per-UE scheduler KPMs (SINR, MCS, BLER, throughput, BSR, PHR, TA) aggregated over a window, and
   2. a per-PRB Interference-over-Thermal (IoT) view: N+I per PRB minus a learned per-PRB baseline, the list of
      elevated PRB ranges (what the NOC agent localises and AgentRAN blanks) and how much of the UE's PUSCH sits
-     on them (why SINR/MCS drop).
+     on them (why SINR/MCS drop). srsUE's own static spurs are handled by `spur_guard()` (see there).
 
 Plays the role that InfluxDB + dl_metrics_forwarder.py + UL_control_termination.py play for the OAI fork:
 
@@ -51,6 +51,46 @@ import statistics
 import time
 from typing import Any
 
+# srsUE emits static spurs on a few UL PRBs (its own TX artifacts, not interference). They only show up while
+# the UE leaves part of the carrier empty (~60 of 106 PRBs scheduled) and vanish when it fills the carrier, so a
+# baseline captured at full load does not contain them. These PRBs, plus any learned at capture time, go
+# through spur_guard(). Override with --spur-prbs.
+DEFAULT_SPUR_PRBS = "3,5,69-71"
+SPUR_LEARN_DB = 10.0  # at capture, a PRB this far above the carrier median is learned as a spur PRB
+
+
+def parse_prbs(text: str) -> list[int]:
+    """'3,5,69-71' -> [3, 5, 69, 70, 71] (inclusive ranges)."""
+    out = []
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        a, _, b = part.partition("-")
+        out.extend(range(int(a), int(b or a) + 1))
+    return sorted(set(out))
+
+
+def spur_guard(iot: list, spurs: set) -> list:
+    """Make IoT robust to the UE's static spurs: a spur PRB reports at most the IoT of its nearest non-spur
+    neighbours (the lower of the two sides).
+
+    A spur alone (neighbours at ~0 dB) is therefore ~0 dB, whatever the UE's load does to the spur, while a real
+    jammer that covers the spur PRB also raises its neighbours, so the spur PRB keeps the jammer's level and an
+    interfered range is not split into pieces around it.
+    """
+    n = len(iot)
+    out = list(iot)
+    for i in spurs:
+        if i >= n or iot[i] is None:
+            continue
+        lo = next((iot[j] for j in range(i - 1, -1, -1) if j not in spurs and iot[j] is not None), None)
+        hi = next((iot[j] for j in range(i + 1, n) if j not in spurs and iot[j] is not None), None)
+        side = [v for v in (lo, hi) if v is not None]
+        if side:
+            out[i] = min(iot[i], min(side))
+    return out
+
 import uvicorn
 import websockets
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -81,6 +121,8 @@ class State:
         self.baseline = None
         self.baseline_meta = {}
         self.baseline_file = None
+        self.spur_cfg = parse_prbs(DEFAULT_SPUR_PRBS)  # configured spur PRBs (--spur-prbs)
+        self.spur_prbs = set(self.spur_cfg)  # configured + learned at the last capture
         # Last blocklist known from the gNB (refreshed on every set and every few seconds), pushed in KPM reports.
         self.blocklist = {"ul": [], "dl": []}
         self.subscribers = 0
@@ -135,12 +177,15 @@ class State:
         self._trim(self.prb)
 
     # ------------------------------------------------------------------ analytics
-    def capture_baseline(self, window: float = 15.0) -> dict:
-        """Learn the per-PRB "thermal" reference: median N+I of each PRB over the last `window` seconds.
+    def capture_baseline(self, window: float = 30.0) -> dict:
+        """Learn the per-PRB IoT baseline from the PRB reports of the last `window` seconds.
 
         Called (via POST /baseline/capture) while no jammer is on. srsUE has static spurs on a few PRBs, so a
         per-PRB reference is needed: IoT = N+I - baseline is then ~0 dB on a clean carrier and only real
-        interference stands out. The baseline is persisted so it survives a shim restart.
+        interference stands out. The spur level depends on how many PRBs the UE schedules, so each PRB keeps its
+        90th percentile over the window (not the median) to hold the higher spur state too. PRBs that sit
+        SPUR_LEARN_DB above the carrier median are added to the spur PRBs that spur_guard() protects.
+        The baseline is persisted so it survives a shim restart.
         """
         cutoff = time.time() - window
         reps = [r for t, r in self.prb if t >= cutoff]
@@ -149,10 +194,16 @@ class State:
         n = reps[-1]["nof_prb"]
         base = []
         for i in range(n):
-            vals = [r["ni_dbm"][i] for r in reps if r["ni_dbm"][i] is not None]
-            base.append(round(statistics.median(vals), 2) if vals else None)
+            vals = sorted(r["ni_dbm"][i] for r in reps if r["ni_dbm"][i] is not None)
+            base.append(round(vals[min(len(vals) - 1, int(0.9 * len(vals)))], 2) if vals else None)
+        valid = [v for v in base if v is not None]
+        med = statistics.median(valid) if valid else 0.0
+        learned = [i for i, v in enumerate(base) if v is not None and v > med + SPUR_LEARN_DB]
         self.baseline = base
-        self.baseline_meta = {"captured_at": time.time(), "window_s": window, "reports": len(reps)}
+        self.spur_prbs = set(self.spur_cfg) | set(learned)
+        self.baseline_meta = {"captured_at": time.time(), "window_s": window, "reports": len(reps),
+                              "statistic": "p90", "learned_spur_prbs": learned,
+                              "spur_prbs": sorted(self.spur_prbs)}
         if self.baseline_file:
             with open(self.baseline_file, "w") as f:
                 json.dump({"baseline_dbm": base, **self.baseline_meta}, f)
@@ -166,6 +217,7 @@ class State:
                 d = json.load(f)
             self.baseline = d["baseline_dbm"]
             self.baseline_meta = {k: v for k, v in d.items() if k != "baseline_dbm"}
+            self.spur_prbs = set(self.spur_cfg) | set(d.get("learned_spur_prbs") or [])
             print(f"[e2-shim] loaded PRB baseline from {path}", flush=True)
         except (OSError, ValueError, KeyError):
             pass
@@ -199,7 +251,8 @@ class State:
         floor = statistics.median(valid)
         # IoT per PRB: rise of N+I over the learned per-PRB baseline (falls back to the cell-wide floor).
         base = self.baseline if self.baseline and len(self.baseline) == n else [floor] * n
-        iot = [None if v is None or b is None else round(v - b, 1) for v, b in zip(avg, base)]
+        iot_raw = [None if v is None or b is None else round(v - b, 1) for v, b in zip(avg, base)]
+        iot = spur_guard(iot_raw, self.spur_prbs)
         elevated = [i for i, v in enumerate(iot) if v is not None and v > threshold_db]
         ranges = []
         for i in elevated:
@@ -231,6 +284,7 @@ class State:
                  "max_iot_db": round(max(iot[a:b]), 1)} for a, b in ranges
             ],
             "baseline": "per-PRB learned" if self.baseline else "cell-wide median",
+            "ue_spur_prbs": sorted(self.spur_prbs),  # srsUE static spurs, IoT capped by spur_guard()
             # carrier-average rise; PRBs below their baseline (UE spurs absent this time) count as 0 dB
             "mean_iot_db": round(statistics.mean(max(0.0, v) for v in iot if v is not None), 2),
             "pusch_use": use,
@@ -335,8 +389,8 @@ class State:
             vals = [v for v in r["ni_dbm"] if v is not None]
             base = state.baseline if state.baseline and len(state.baseline) == len(r["ni_dbm"]) else None
             prb.append({"t": round(t, 2), "ni_dbm": r["ni_dbm"],
-                        "iot_db": [None if v is None or b is None else round(v - b, 1)
-                                   for v, b in zip(r["ni_dbm"], base)] if base else None,
+                        "iot_db": spur_guard([None if v is None or b is None else round(v - b, 1)
+                                              for v, b in zip(r["ni_dbm"], base)], state.spur_prbs) if base else None,
                         "pusch_use": r.get("pusch_use"),
                         "rtwp_dbm": round(10 * __import__("math").log10(
                             sum(10 ** (v / 10) for v in vals) * r["nof_prb"] / len(vals)), 2) if vals else None})
@@ -505,7 +559,7 @@ async def history(seconds: float = 180.0):
 
 
 @app.post("/baseline/capture")
-async def baseline_capture(window: float = 15.0):
+async def baseline_capture(window: float = 30.0):
     """Learn the per-PRB IoT baseline now (call on a clean carrier, before the jammer is switched on)."""
     try:
         return state.capture_baseline(window)
@@ -607,10 +661,14 @@ def main():
     ap.add_argument("--cal-dbm", type=float, default=-60.0,
                     help="offset added to the tap's dB values to express N+I in dBm per PRB")
     ap.add_argument("--baseline-file", default=os.path.expanduser("~/agentran_demo/state/prb_baseline.json"))
+    ap.add_argument("--spur-prbs", default=DEFAULT_SPUR_PRBS,
+                    help="srsUE static-spur PRBs whose IoT is capped by their neighbours (spur_guard); '' for none")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8180)
     args = ap.parse_args()
     state = State(args.gnb_ws, args.cal_dbm)
+    state.spur_cfg = parse_prbs(args.spur_prbs)
+    state.spur_prbs = set(state.spur_cfg)
     state.load_baseline(args.baseline_file)
     app.state.udp = args.udp
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")

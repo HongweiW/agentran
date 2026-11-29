@@ -27,7 +27,7 @@ function markers() {
 
 // ------------------------------------------------------------------ controls
 function wireControls() {
-  $('b-base').onclick = async () => { $('sd-1').textContent = 'Capturing 15 s of clean counters…'; const r = await post('/api/baseline/capture'); $('sd-1').textContent = r.error || `Baseline learned from ${r.reports} reports.`; };
+  $('b-base').onclick = async () => { $('sd-1').textContent = 'Learning from the last 30 s of clean counters…'; const r = await post('/api/baseline/capture'); $('sd-1').textContent = r.detail || r.error || `Baseline learned from ${r.reports} reports (p90 per PRB) · UE spur PRBs ${(r.spur_prbs || []).join(', ') || 'none'}.`; };
   const preset = (a, b, inr) => ev => { ev.preventDefault(); $('i-start').value = a; $('i-stop').value = b; $('i-inr').value = inr; };
   $('pre-nb').onclick = preset(20, 35, 25);
   $('pre-wb').onclick = preset(0, 105, 8);
@@ -35,6 +35,7 @@ function wireControls() {
     const on = !APP.st?.interferer?.settings?.interference?.enabled;
     post('/api/interferer', on ? { enabled: true, prb_start: +$('i-start').value, prb_stop: +$('i-stop').value + 1, inr_db: +$('i-inr').value } : { enabled: false });
   };
+  $('b-rjam').onclick = () => post('/api/interferer/random', { enabled: !APP.st?.random_jammer?.enabled });
   $('c-auto').onchange = e => post('/api/noc/auto', { enabled: e.target.checked });
   $('b-noc').onclick = () => post('/api/noc/run');
   $('b-nocstop').onclick = () => post('/api/noc/stop');
@@ -69,12 +70,17 @@ function renderTop(st) {
   $('b-jam').textContent = itf.enabled ? 'Jammer OFF' : 'Jammer ON';
   $('b-jam').className = itf.enabled ? '' : 'danger';
   if (document.activeElement?.tagName !== 'INPUT' && itf.prb_start !== undefined && !itf.enabled) { /* keep the operator's inputs */ }
+  const rj = st.random_jammer || {};
+  $('b-rjam').textContent = `Random jammer: ${rj.enabled ? 'ON' : 'off'}`; $('b-rjam').className = rj.enabled ? 'on' : '';
+  $('rj-st').textContent = rj.enabled
+    ? `${rj.label || 'starting…'}${rj.next_change_t ? ` · next change in ${Math.max(0, Math.round(rj.next_change_t - Date.now() / 1000))} s` : ''}`
+    : 'moves / changes the jammer by itself every 1-2.5 min';
   $('c-auto').checked = !!st.auto_noc;
   $('b-noc').disabled = !!st.noc_running; $('b-nocstop').disabled = !st.noc_running;
   const loop = st.agent?.status === 'running';
   $('b-loop').textContent = `Closed loop: ${loop ? 'ON' : 'off'}`; $('b-loop').className = loop ? 'on' : '';
   $('st-1').className = 'step ' + (st.baseline_at ? 'done' : 'live');
-  if (st.baseline_at && !$('sd-1').dataset.busy) $('sd-1').textContent = `Learned ${hhmmss(st.baseline_at)}. Recapture after changing gNB / UE settings.`;
+  if (st.baseline_at && !$('sd-1').dataset.busy) $('sd-1').textContent = `Learned ${hhmmss(st.baseline_at)}. Recapture (jammer off) after changing gNB / UE settings.`;
   $('st-2').className = 'step ' + (itf.enabled ? 'live' : '');
   $('st-3').className = 'step ' + (st.noc_running ? 'live' : sess?.end ? 'done' : '');
   $('st-4').className = 'step ' + (blk.length ? 'live' : loop ? 'done' : '');
@@ -113,7 +119,7 @@ function renderTop(st) {
 function drawPRB(st) {
   const [g, W, H] = canvasCtx($('c-prb')); const p = prbOf(st);
   if (!p.iot_db) { g.fillStyle = '#8a96a8'; g.fillText('waiting for per-PRB counters (capture a baseline first)…', 10, 20); return; }
-  const n = p.iot_db.length, L = 40, R = 6, T = 14, B = 16, gap = 10;
+  const n = p.iot_db.length, L = 46, R = 6, T = 16, B = 18, gap = 10;
   const hTop = (H - T - B - gap) * 0.68, hBot = H - T - B - gap - hTop, yB0 = T + hTop + gap;
   const w = (W - L - R) / n, x = i => L + i * w;
   const lo = -5, hi = 35, y = v => T + hTop * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
@@ -147,7 +153,7 @@ function drawPRB(st) {
   }
   g.fillStyle = '#8a96a8';
   for (let i = 0; i <= n; i += 10) g.fillText(i, x(i) - 4, H - 3);
-  g.fillText('PRB', W - 28, H - 3);
+  g.fillText('PRB', 4, H - 3);
 }
 
 // ------------------------------------------------------------------ waterfalls on a fixed 3-minute time axis
@@ -181,7 +187,7 @@ function drawWF(id, rows, key, color) {
 // ------------------------------------------------------------------ KPI lanes (each KPI gets its own scale)
 function drawKPI(st) {
   const [g, W, H] = canvasCtx($('c-kpi')); const k = (st.history?.kpm || []).filter(r => r.nof_ues > 0);
-  const now = Date.now() / 1000, t0 = now - WIN, L = 92, R = 8, B = 14;
+  const now = Date.now() / 1000, t0 = now - WIN, L = 104, R = 8, B = 16;
   const x = t => L + (W - L - R) * (t - t0) / WIN;
   const maxBr = Math.max(40, ...k.map(r => r.ul_brate_mbps || 0)) * 1.1;
   const lanes = [
@@ -190,22 +196,22 @@ function drawKPI(st) {
     { key: 'ul_bler_pct', name: 'BLER', unit: '%', max: 60, c: '#fb7185' },
     { key: 'ul_brate_mbps', name: 'UL', unit: 'Mbps', max: maxBr, c: '#4ade80', base: st.baseline_kpis?.ul_brate_mbps },
   ];
-  const TOPM = 36, lh = (H - B - TOPM) / lanes.length;
+  const TOPM = 42, lh = (H - B - TOPM) / lanes.length;
   // event markers across all lanes
   let lastX = -1e9, row = 0;
   markers().filter(m => m.t >= t0).forEach(m => {
     g.strokeStyle = m.c; g.globalAlpha = .55; g.beginPath(); g.moveTo(x(m.t), 0); g.lineTo(x(m.t), H - B); g.stroke(); g.globalAlpha = 1;
-    const px = Math.min(x(m.t) + 2, W - 70); row = px - lastX < 75 ? (row + 1) % 3 : 0; lastX = px;
-    g.fillStyle = m.c; g.fillText(m.l, px, 11 + row * 11);
+    const px = Math.min(x(m.t) + 2, W - 84); row = px - lastX < 90 ? (row + 1) % 3 : 0; lastX = px;
+    g.fillStyle = m.c; g.fillText(m.l, px, 13 + row * 13);
   });
   const last = k[k.length - 1] || {};
   lanes.forEach((ln, i) => {
     const top = TOPM + i * lh + 3, h = lh - 6, y = v => top + h * (1 - Math.max(0, Math.min(ln.max, v)) / ln.max);
     g.strokeStyle = '#1d2533'; g.strokeRect(L, top, W - L - R, h);
     if (ln.base !== undefined && ln.base !== null) { g.setLineDash([3, 3]); g.strokeStyle = '#3a4a66'; g.beginPath(); g.moveTo(L, y(ln.base)); g.lineTo(W - R, y(ln.base)); g.stroke(); g.setLineDash([]); }
-    g.fillStyle = ln.c; g.font = '600 12px system-ui'; g.fillText(ln.name, 4, top + 13);
-    g.font = '600 15px ' + css('--mono'); g.fillText(fmt(last[ln.key], ln.key === 'ul_bler_pct' || ln.key === 'ul_mcs' ? 0 : 1), 4, top + 31);
-    g.font = '11px system-ui'; g.fillStyle = '#8a96a8'; g.fillText(ln.unit, 54, top + 31);
+    g.fillStyle = ln.c; g.font = '600 14px system-ui'; g.fillText(ln.name, 4, top + 15);
+    g.font = '600 18px ' + css('--mono'); g.fillText(fmt(last[ln.key], ln.key === 'ul_bler_pct' || ln.key === 'ul_mcs' ? 0 : 1), 4, top + 35);
+    g.font = '13px system-ui'; g.fillStyle = '#8a96a8'; g.fillText(ln.unit, 62, top + 35);
     g.strokeStyle = ln.c; g.lineWidth = 1.7; g.beginPath(); let on = false;
     k.forEach(r => { const v = r[ln.key]; if (v === null || v === undefined || r.t < t0) { on = false; return; } const px = x(r.t), py = y(v); on ? g.lineTo(px, py) : g.moveTo(px, py); on = true; });
     g.stroke(); g.lineWidth = 1;
@@ -243,8 +249,8 @@ function renderCards(st) {
   const used = p.ul_prbs_used_avg || 0, onN = used * (onInt || 0) / 100;
   set('onint', onN >= 3 ? 'bad' : 'ok', 'UE PRBs on interfered PRBs', `${fmt(onN, 0)}<small>of ${fmt(used, 0)}</small>`, `${fmt(onInt ?? 0, 0)}% of the UE's PUSCH PRBs per slot`, 'from the PHY tap usage map');
   const mx = Math.max(0, ...(p.elevated_ranges_detail || []).map(r => r.max_iot_db));
-  set('intf', elev.length ? 'bad' : 'ok', 'Interfered PRBs (IoT > 12 dB)', elev.length ? `<span style="font-size:20px">${rangesTxt(elev)}</span>` : 'none', elev.length ? `max IoT +${fmt(mx, 0)} dB` : `carrier mean IoT ${fmt(p.mean_iot_db)} dB`, `RTWP ${fmt(p.rtwp_dbm)} dBm`);
-  set('blk', blk.length ? 'act' : '', 'Blocked by AgentRAN', blk.length ? `<span style="font-size:20px">${rangesTxt(blk)}</span>` : 'none', blk.length ? `${blk.reduce((s, [a, c]) => s + c - a, 0)} of 106 PRBs` : 'full carrier schedulable', `closed loop ${st.agent?.status === 'running' ? 'on' : 'off'}`);
+  set('intf', elev.length ? 'bad' : 'ok', 'Interfered PRBs (IoT > 12 dB)', elev.length ? `<span style="font-size:24px">${rangesTxt(elev)}</span>` : 'none', elev.length ? `max IoT +${fmt(mx, 0)} dB` : `carrier mean IoT ${fmt(p.mean_iot_db)} dB`, `RTWP ${fmt(p.rtwp_dbm)} dBm`);
+  set('blk', blk.length ? 'act' : '', 'Blocked by AgentRAN', blk.length ? `<span style="font-size:24px">${rangesTxt(blk)}</span>` : 'none', blk.length ? `${blk.reduce((s, [a, c]) => s + c - a, 0)} of 106 PRBs` : 'full carrier schedulable', `closed loop ${st.agent?.status === 'running' ? 'on' : 'off'}`);
 }
 
 // ------------------------------------------------------------------ render loop

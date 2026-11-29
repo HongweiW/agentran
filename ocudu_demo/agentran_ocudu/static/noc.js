@@ -55,7 +55,7 @@ function nocRender() {
         const b = NOC_TOOL_BACKEND[d.name] || 'noc', res = s.items.find(r => r.type === 'noc_tool_result' && r.data.turn === d.turn && r.data.name === d.name && r.t >= e.t);
         const hand = d.name === 'apply_configuration';
         st += `<div class="stepc ${hand ? 'hand' : 'tool'}"><div class="sh"><span class="chip ${hand ? 'ar' : ''}">${esc(d.name)}</span><span class="via">answered by ${esc(NOC_TOOL_VIA[b])}</span><span class="t">${hhmmss(e.t)}</span></div>` +
-          `<div class="mono" style="font-size:11.5px;color:#9fb0c6">${esc(JSON.stringify(d.arguments))}</div>` +
+          `<div class="mono" style="font-size:14px;color:#9fb0c6">${esc(JSON.stringify(d.arguments))}</div>` +
           (res ? det(`t${e.t}`, b === 'cat' ? 'Live answer · counters by role, deviations highlighted' : 'Live answer', b === 'cat' ? `<pre>${corrHtml(res.data.result)}</pre>` : preBlock(res.data.result), hand || b === 'cat') : '<div class="via">waiting for the answer…</div>');
         if (hand) {
           const dec = s.ar.find(a => a.t >= e.t) || APP.events.find(a => a.type === 'agent_decision' && a.data.trigger === 'noc' && a.t >= e.t);

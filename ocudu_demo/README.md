@@ -29,7 +29,8 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 | `configs/` | gNB (ZMQ FDD n3 20 MHz), srsUE, Open5GS env and a trimmed `open5gs-5gc.yml` |
 | `docker/` | Compose project `agentran-ocudu`: core (`agentran_5gc`, net `agentran_ran` 10.63.1.0/24), iperf3 sink, srsUE runtime container |
 | `interference/zmq_interferer.py` | UL channel emulator / ZMQ broker with REST control (:8190) and a per-PRB spectrum view |
-| `e2/ocudu_e2_shim.py` | E2-like shim: metrics websocket + PHY-tap UDP → REST KPMs, IoT baseline, control → remote commands |
+| `e2/ocudu_e2_shim.py` | E2-like shim: metrics websocket + PHY-tap UDP → REST KPMs, IoT baseline (p90 per PRB) with the srsUE spur guard, control → remote commands |
+| `e2/test_spur_guard.py` | Spur-guard and random-jammer tests (`python -m e2.test_spur_guard`) |
 | `agentran_ocudu/interference_agent.py` | AgentRAN PRB interference agent (closed loop / on demand) |
 | `agentran_ocudu/mcp_ocudu.py` | MCP server with the oCUDU control tools (counterpart of `mcp_local_UL.py`) |
 | `agentran_ocudu/noc_live.py` | NOC agent: recipe prompt, tools and SOP, live tool backends |
@@ -38,6 +39,7 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 | `telemetry/catalogue.py` | Deterministic logic over the catalogue: `classify` (counters → alarm type), `find_counters`, `get_counters`, `correlate` (alarm → counters, compared with the value before the onset) |
 | `telemetry/mcp_telemetry.py` | The same functions as a read-only MCP server for any agent |
 | `telemetry/test_catalogue.py` | Classification and lookup tests on synthetic reports (`python -m telemetry.test_catalogue`) |
+| `agentran_ocudu/random_jammer.py` | Random jammer: changes the jammer by itself every 60-150 s (narrowband, pulsed, wideband, off) so the whole chain runs unattended |
 | `agentran_ocudu/demo_server.py`, `static/` | Orchestrator + dashboard (:7870): overview, NOC-agent page, AgentRAN page, message flow |
 | `scripts/ran.sh`, `scripts/demo.sh` | Start/stop the RAN, and the whole demo |
 | `scripts/llm.sh` | Start/stop Nemotron in vLLM (`up/down/status/logs/wait`), launched as in the MWC27 orchestrator (container `edge_llm`); ready in about 75 s |
@@ -231,16 +233,27 @@ Click an agent in the architecture view to open its page:
   * **Classification:** every alarm type's detection rule is evaluated live on the latest pushed KPM report, with each condition's value, and shows whether it is matching, pending (persistence timer) or active.
   * **Correlation:** for the selected alarm type, the counters the NOC tools return, fetched live and grouped by role, with each one marked normal or deviating against the value before the onset.
   * **The catalogue itself:** all counters with their source and the role they play for the selected alarm type, plus a symptom search.
-* The **overview** shows the alarm type in the alarm pill and the story text, and has narrowband / wideband jammer presets: the wideband preset (PRB 0-105, INR 8 dB) raises RAN-004 instead of RAN-003. The **NOC page** shows the classified alarm (type, matched rule, probable causes) and the tool answers with deviating counters highlighted. Both the NOC page and the **AgentRAN page** show the evidence handed over with the intent.
+* The **overview** shows the alarm type in the alarm pill and the story text, and has narrowband / wideband jammer presets: the wideband preset (PRB 0-105, INR 8 dB) raises RAN-004 instead of RAN-003. **Random jammer** (step 2) hands the jammer to `random_jammer.py` (see the scenario below). The **NOC page** shows the classified alarm (type, matched rule, probable causes) and the tool answers with deviating counters highlighted. Both the NOC page and the **AgentRAN page** show the evidence handed over with the intent.
 * **Message flow** (`#/flow`): one sequence diagram across operator, interferer, gNB, shim, monitor, NOC agent, LLM, AgentRAN and MCP. Click a message to see its payload. Routine closed-loop reads are hidden by default.
 
 ### The scenario
 
-1. With the jammer **off**, wait about 20 s and press **Capture baseline**. You only need to do this once; it is stored in `~/agentran_demo/state/prb_baseline.json`. Recapture it if you change gNB or UE settings, or the UL load.
+1. With the jammer **off**, wait about 30 s and press **Capture baseline**. It learns each PRB's 90th-percentile N+I over the last 30 s, and any PRB more than 10 dB above the carrier median is added to the UE spur PRBs (see the notes). You only need to do this once; it is stored in `~/agentran_demo/state/prb_baseline.json`. Recapture it if you change gNB or UE settings, or the UL load.
 2. Press **Jammer ON** (default PRB 20-35, INR 25 dB). The scheduler is not interference-aware, so the UE's transport blocks keep spanning PRBs 20-35. As a result, UL SINR drops from 25 to 14 dB, MCS from 28 to 13, BLER rises to about 40%, and UL throughput falls from about 62 to 16 Mbps. After a 6 s persistence filter the alarm is raised.
 3. Press **Run NOC agent**, or tick *auto-run on alarm*. It works through the SOP and calls `apply_configuration`, which hands the job to AgentRAN.
 4. AgentRAN blocks PRBs 20-35. The UE is now scheduled on PRBs 36-105 (UL PUSCH must be contiguous, so PRBs 0-19 stay unused too), and the KPIs recover to MCS 28, BLER 0% and about 56 Mbps. The jammer is still there, so the alarm drops to MINOR.
 5. Press **Jammer OFF**. AgentRAN is now in closed loop. Within about 20-40 s it sees that the blocked PRBs are clean and releases them. The alarm clears and throughput returns to about 62 Mbps.
+
+**Random jammer.** Press **Random jammer: ON** in step 2, tick *auto-run NOC agent on alarm* and turn the closed loop on, then leave it running. Every 60-150 s (random) the jammer changes by itself:
+
+| State | Settings | What should follow |
+|---|---|---|
+| narrowband (50 %) | 6-20 PRBs anywhere, INR 18-30 dB | RAN-003 (MAJOR if the UE's PUSCH is on it, else MINOR) → NOC → AgentRAN blocks the range |
+| pulsed (15 %) | the same, 50 % duty cycle | RAN-003, like an intermittent jammer |
+| wideband (10 %) | PRB 0-105, INR 6-10 dB | RAN-004 noise rise → NOC files a ticket, AgentRAN has nothing to block |
+| off (25 %, and 60 % of the time after a jammer) | jammer off | alarm clears, AgentRAN releases the blocks |
+
+A jammer can also move straight to a new place, so AgentRAN has to release the old range and block the new one. The status next to the button shows the current state and the time to the next change. The chart markers and the message flow label these changes "random jammer". Pressing **Jammer ON/OFF** or **Reset demo** stops random mode. API: `POST /api/interferer/random {"enabled": true, "min_s": 60, "max_s": 150}` (a dwell of at least 20 s).
 
 The UL load is iperf3 at 30 Mbps (`UL_RATE` in `scripts/ran.sh`). When clean, the UE uses most PRBs at MCS 28, with headroom. When jammed, the MCS drop makes it PRB-limited, so throughput really falls. Rates in the KPIs are gNB air-time rates, about twice the wall-clock iperf rate, because ZMQ runs slower than real time.
 
@@ -257,7 +270,11 @@ Ports: vLLM 8000, gNB remote control 8101, shim 8180, interferer 8190, dashboard
 
   All 17 tools are answered from live data or simple site facts. Write actions other than configuration through the RAN controller are denied.
 * **The counter is computed, not from a vendor OSS.** It is the per-PRB equivalent of the RTWP / "UL interference power per PRB" counters. The values are shown in dBm with a fixed calibration offset (`--cal-dbm` in the shim). The useful quantity is IoT: the rise over the per-PRB clean baseline.
-* **srsUE emits static narrowband spurs** (around PRBs 3, 5 and 69-71) and some in-band emission next to its PUSCH. The per-PRB baseline (IoT) absorbs the spurs, and the ±2 PRB guard absorbs the in-band emission.
+* **srsUE emits static narrowband spurs** (around PRBs 3, 5 and 69-71) and some in-band emission next to its PUSCH. The spurs are only visible while the UE leaves part of the carrier empty (about 60 of 106 PRBs scheduled). When it fills the carrier they vanish. A baseline captured at full load therefore missed them, and later the spurs showed up as +25-29 dB "interference": a false RAN-003 alarm, and AgentRAN blocked PRB 5 and 69-71. Two guards prevent this now:
+  * the baseline keeps each PRB's 90th percentile instead of the median, and learns spur PRBs at capture time;
+  * `spur_guard()` in the shim caps a spur PRB's IoT at the lower of its nearest non-spur neighbours. A lone spur reads ~0 dB whatever the load does, and a jammer covering a spur PRB keeps it at the jammer level, so the range stays contiguous. The spur PRBs are `--spur-prbs` (default `3,5,69-71`) plus the learned ones, and are listed as `ue_spur_prbs` in the snapshot.
+
+  The cost: under a spur the jammer itself can't be measured. A jammer whose edge is on a spur PRB is localised up to 2 PRBs short (PRB 70-76 is seen as 72-76), which AgentRAN's optional 1-2 guard PRBs cover. The ±2 PRB guard of the DM-RS measurement absorbs the in-band emission.
 * **Interference threshold.** A PRB counts as interfered when its IoT is above 12 dB. That threshold is used in the alarm monitor, in AgentRAN and in the NOC tools. With the DM-RS-based measurement, PRBs outside the jammer stay within a few dB, and the edge PRB next to the jammer reaches about +8 dB. The jammer itself is at about +25 dB. The old ~10 dB "secondary rise" near PRB 40-46 turned out to be UE emission next to its allocation, and it is gone with the new measurement.
 * **ZMQ runs slower than real time** (about 0.35×), so "seconds" in the KPIs are wall-clock seconds, not air-interface time.
 * **LLM start-up.** `scripts/llm.sh` uses the same launch as `~/MWC27/ochestrator/scripts/llm.sh`: the same container name `edge_llm`, so the two demos share one server; 45 % of GPU memory; 32k context; prefix caching. It does not use the recipe's `serve_nemotron_vllm.sh`. That script sets `VLLM_USE_FLASHINFER_MOE_FP8=1`, which on this GPU (SM90, no TRT-LLM MoE backend) spends about 30 minutes JIT-compiling FlashInfer MoE kernels before the server starts.

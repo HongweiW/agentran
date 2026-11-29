@@ -42,7 +42,13 @@ const short = (o, n = 90) => { const s = typeof o === 'string' ? o : JSON.string
 function eventMessages(ev, prev) {
   const d = ev.data || {};
   switch (ev.type) {
-    case 'interferer': return [{ src: 'op', dst: 'itf', kind: 'ctl', label: d.enabled ? `jammer ON PRB ${d.prb_start}-${d.prb_stop - 1}, +${d.inr_db} dB` : 'jammer OFF' }];
+    case 'interferer': {
+      const who = d.source === 'random' ? 'random ' : '', duty = d.duty_cycle < 1 ? `, ${Math.round(d.duty_cycle * 100)} % duty` : '';
+      return [{ src: 'op', dst: 'itf', kind: 'ctl', label: d.enabled ? `${who}jammer ON PRB ${d.prb_start}-${d.prb_stop - 1}, +${d.inr_db} dB${duty}` : `${who}jammer OFF` }];
+    }
+    case 'random_jammer':
+      if (d.error) return [{ src: 'op', dst: 'itf', kind: 'alarm', label: `random jammer: ${short(d.error, 60)}` }];
+      return d.stopped ? [{ src: 'op', dst: 'itf', kind: 'ctl', label: d.label || 'random jammer off' }] : [];
     case 'noc_auto': return [{ src: 'op', dst: 'mon', kind: 'ctl', label: `auto-NOC ${d.enabled ? 'on' : 'off'}` }];
     case 'agent_mode': return [{ src: d.source === 'noc' ? 'noc' : 'op', dst: 'ar', kind: 'ctl', label: `closed loop ${d.closed_loop ? 'ON' : 'off'}` }];
     case 'reset': return [{ src: 'op', dst: 'ar', kind: 'ctl', label: 'reset demo' }];
@@ -121,7 +127,7 @@ function canvasCtx(c) {
   const W = Math.max(10, Math.floor(r.width)), H = Math.max(10, Math.floor(r.height));
   if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  g.font = '11px system-ui'; return [g, W, H];
+  g.font = '13px system-ui'; return [g, W, H];
 }
 
 // ------------------------------------------------------------------ data plumbing

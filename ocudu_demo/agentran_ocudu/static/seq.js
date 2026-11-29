@@ -34,12 +34,12 @@ function seqDiagram(container, rows, lanes, { width = null, onPick = null, rowH 
     h += `<text x="${x}" y="17" text-anchor="middle" fill="${c}" font-weight="700" font-size="11">${esc(LANES[id]?.short || LANES[id]?.name || id)}</text>`;
   });
   h += '</svg></div>';
-  let s = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="11">`;
+  let s = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui" font-size="13">`;
   lanes.forEach(id => { const x = lx(id); s += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#263247" stroke-dasharray="3 4"/>`; });
   rows.forEach((r, i) => {
     const y = 18 + i * rowH, x1 = lx(r.m.src), x2 = lx(r.m.dst), c = KIND_COLOR[r.m.kind] || '#ccc';
     s += `<g class="msg" data-i="${i}"><rect class="hl" x="0" y="${y - 12}" width="${W}" height="${rowH}" fill="transparent"/>`;
-    s += `<text x="2" y="${y + 3}" fill="#6b778a" font-family="monospace" font-size="10">${hhmmss(r.ev.t)}</text>`;
+    s += `<text x="2" y="${y + 3}" fill="#6b778a" font-family="monospace" font-size="12">${hhmmss(r.ev.t)}</text>`;
     if (r.m.src === r.m.dst) {
       s += `<path d="M${x1} ${y - 4} h18 v8 h-18" fill="none" stroke="${c}" stroke-width="1.4"/>`;
       s += `<text x="${x1 + 22}" y="${y + 3}" fill="#c9d4df">${esc(short(r.m.label, 70))}</text>`;

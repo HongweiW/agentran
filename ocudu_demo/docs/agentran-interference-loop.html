@@ -219,7 +219,7 @@ one SINR from the mean Shannon rate:
       <span><span class="sw" style="background:var(--ok)"></span>UE PUSCH allocation</span>
       <span><span class="sw" style="background:var(--noc)"></span>UE on an interfered PRB</span>
     </div>
-    <div class="cap">The detection, guardrail and share-on-interfered code is ported from <code>ocudu_e2_shim.prb_summary</code> and <code>interference_agent._guardrails</code>: threshold 12 dB, blocklist capped at int(0.4 × 106) = 42 PRBs. Here the blocklist proposal is simply the detected ranges, which is what Nemotron proposed in the verified run. The real proposal comes from the LLM. Demand is 102 PRBs per slot (measured average at 30 Mbps); the UE gets the largest free contiguous segment (drawn mid-segment). IoT is an idealised flat jammer: the real tap also shows about +8 dB on the edge PRB next to the jammer and spurs from srsUE, which the per-PRB baseline absorbs. The two SINR values are bounds, not a model of the gNB's estimator.</div>
+    <div class="cap">The detection, guardrail and share-on-interfered code is ported from <code>ocudu_e2_shim.prb_summary</code> and <code>interference_agent._guardrails</code>: threshold 12 dB, blocklist capped at int(0.4 × 106) = 42 PRBs. Here the blocklist proposal is simply the detected ranges, which is what Nemotron proposed in the verified run. The real proposal comes from the LLM. Demand is 102 PRBs per slot (measured average at 30 Mbps); the UE gets the largest free contiguous segment (drawn mid-segment). IoT is an idealised flat jammer: the real tap also shows about +8 dB on the edge PRB next to the jammer and spurs from srsUE, which the per-PRB baseline and the spur guard absorb. The two SINR values are bounds, not a model of the gNB's estimator.</div>
   </div>
 </section>
 
@@ -240,6 +240,7 @@ shim, per PRB, over a window of reports:
   IoT_k = 10·log10( mean_t NI_k(t) ) − baseline_k   (dB)
 "interfered" PRB:  IoT_k > 12 dB</div>
     <p>The baseline is learned per PRB with the jammer off (<b>Capture baseline</b>). That matters because srsUE has fixed spurs near PRBs 3, 5 and 69–71. Against a single cell-wide floor they would look like interference.</p>
+    <p>The spurs only appear while the UE leaves part of the carrier empty, and vanish when it fills the carrier. A baseline captured at full load once missed them, and they came back as +25–29 dB "interference" (a false RAN-003, and AgentRAN blocked PRB 5 and 69–71). So the baseline is now each PRB's 90th percentile over 30 s, and the shim's <code>spur_guard</code> caps a spur PRB's IoT at the lower of its nearest non-spur neighbours: a lone spur reads about 0 dB, and a jammer covering it keeps the jammer level.</p>
   </div>
   <div class="bench">
     <div class="controls">
@@ -393,6 +394,7 @@ shim, per PRB, over a window of reports:
       <li>On the <b>AgentRAN</b> page, watch the decision cycle (evidence, prompt, decision, guardrails, act, verify). The overview's PRB view then shows the UE moving off PRBs 20–35.</li>
       <li><b>Jammer OFF.</b> AgentRAN's closed loop releases the PRBs within one or two 20 s checks, and the alarm clears.</li>
       <li>Optional: use the <i>wideband</i> preset (PRB 0–105, +8 dB). The same counters now match RAN-004, not RAN-003. The cell shows "Noise rise", and the SOP would be <code>ran_high_rtwp_resolution</code>.</li>
+      <li>Unattended: press <b>Random jammer: ON</b>, tick auto-run and turn the closed loop on. Every 60–150 s the jammer moves, changes kind or switches off, and the alarm, the NOC agent and AgentRAN have to follow it.</li>
     </ol>
   </div>
 </section>
@@ -445,7 +447,7 @@ const NODES = {
     io: ['← kpm_report every 1 s (ws /kpm/subscribe: period 1 s, window 8 s, threshold 12 dB)', '→ alarm_raised / _update / _cleared events', '→ starts a NOC session (auto-run on alarm)'] },
   dash: { x: 700, y: 200, name: 'Demo server + dashboard', sub: 'operator · :7870', col: 'ctl',
     file: 'agentran_ocudu/demo_server.py · static/*.js',
-    what: 'Hosts the monitor and both agents in one asyncio process, and carries every event on a bus (SSE /api/events) to the dashboard pages: overview, Counters & alarms (live classification and correlation), NOC agent, AgentRAN, message flow (step 8). The operator buttons (capture baseline, jammer on/off, run NOC, evaluate now) go through it.',
+    what: 'Hosts the monitor and both agents in one asyncio process, and carries every event on a bus (SSE /api/events) to the dashboard pages: overview, Counters & alarms (live classification and correlation), NOC agent, AgentRAN, message flow (step 8). The operator buttons (capture baseline, jammer on/off, random jammer, run NOC, evaluate now) go through it. The random jammer (random_jammer.py) changes the jammer by itself every 60–150 s: narrowband, pulsed, wideband or off.',
     io: ['→ interferer control, → shim baseline capture', '← every agent event over the bus'] },
   noc:  { x: 30,  y: 350, name: 'NOC reasoning agent', sub: 'NeMo-Skills recipe, live tools', col: 'noc',
     file: 'agentran_ocudu/noc_live.py  (recipe: ~/Nemo/NemoSkills/recipes/noc-reasoning-agent, read-only)',

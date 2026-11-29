@@ -20,7 +20,7 @@ scenario script drives.
 
 All components publish what they do on one in-process event Bus; the dashboard receives it as SSE
 (/api/events) and polls /api/state for the live numbers. The /api/* POST endpoints are the presenter's
-controls (jammer, NOC run/stop/auto, closed loop, reset, baseline).
+controls (jammer, random jammer, NOC run/stop/auto, closed loop, reset, baseline).
 """
 
 import argparse
@@ -48,6 +48,7 @@ from agentran_ocudu import alarm_monitor, interference_agent, llm, noc_live  # n
 from agentran_ocudu.alarm_monitor import AlarmMonitor  # noqa: E402
 from agentran_ocudu.interference_agent import DEFAULT_INTENT, PRBInterferenceAgent  # noqa: E402
 from agentran_ocudu.noc_live import LiveTools, run_noc_session  # noqa: E402
+from agentran_ocudu.random_jammer import RandomJammer  # noqa: E402
 
 SHIM = os.environ.get("OCUDU_SHIM_URL", "http://127.0.0.1:8180")          # e2/ocudu_e2_shim.py
 INTERFERER = os.environ.get("INTERFERER_URL", "http://127.0.0.1:8190")
@@ -116,6 +117,17 @@ async def start_noc(alarm=None):
 monitor = AlarmMonitor(bus.emit, on_alarm=start_noc)  # alarm -> incident: the trigger of the agent chain
 
 
+async def _post_interferer(settings: dict, source: str = "operator") -> dict:
+    """Send jammer settings to the UL channel emulator and announce the change on the bus (marker on charts).
+    `source` ("operator" or "random") tells the dashboard who changed the jammer."""
+    r = await http.post(f"{INTERFERER}/interference", json=settings)
+    bus.emit("interferer", {**(r.json().get("settings", {}).get("interference") or {}), "source": source})
+    return r.json()
+
+
+rjam = RandomJammer(lambda s: _post_interferer(s, "random"), bus.emit)  # unattended fault injection (dashboard step 2, "Random jammer")
+
+
 @contextlib.asynccontextmanager
 async def lifespan(_app):
     """Start the long-running parts with the web server: the alarm monitor's KPM subscription and the AgentRAN
@@ -178,6 +190,7 @@ async def state():
     bfile = Path(os.environ.get("DEMO_STATE", Path.home() / "agentran_demo/state")) / "prb_baseline.json"
     return {
         "snapshot": snap, "history": hist, "shim": health, "blocklist": blk, "interferer": itf,
+        "random_jammer": rjam.status(),
         "baseline_at": bfile.stat().st_mtime if bfile.exists() else None,
         "noc": {"running": noc["running"], "count": noc["count"]},
         "llm_ready": await llm.ready(), "model": llm.MODEL,
@@ -191,10 +204,24 @@ async def state():
 
 @app.post("/api/interferer")
 async def set_interferer(body: dict):
-    """Presenter control: switch / move the jammer on the UL channel emulator (the fault injection)."""
-    r = await http.post(f"{INTERFERER}/interference", json=body)
-    bus.emit("interferer", r.json().get("settings", {}).get("interference"))
-    return r.json()
+    """Presenter control: switch / move the jammer on the UL channel emulator (the fault injection).
+    A manual change takes over from the random jammer, which is stopped."""
+    if rjam.enabled:
+        rjam.stop()
+        bus.emit("random_jammer", {"stopped": True, "label": "random jammer off (manual control)"})
+    return await _post_interferer(body)
+
+
+@app.post("/api/interferer/random")
+async def set_random_jammer(body: dict):
+    """Presenter control: start/stop the random jammer. Body {"enabled": bool, "min_s": 60, "max_s": 150}.
+    Stopping leaves the current jammer state as it is (use the Jammer button or Reset to switch it off)."""
+    if body.get("enabled"):
+        rjam.start(body.get("min_s"), body.get("max_s"))
+    else:
+        rjam.stop()
+        bus.emit("random_jammer", {"stopped": True, "label": "random jammer off"})
+    return rjam.status()
 
 
 @app.post("/api/noc/run")
@@ -302,6 +329,7 @@ async def reset():
     if noc["stop"]:
         noc["stop"].set()
     monitor.auto_noc = False
+    rjam.stop()
     shared.set_status(agent.agent_type, "paused")
     await http.post(f"{INTERFERER}/interference", json={"enabled": False})
     await agent.handle_command({"type": "clear_all_blocks"})
@@ -312,7 +340,7 @@ async def reset():
 @app.post("/api/baseline/capture")
 async def baseline_capture():
     """Presenter control: learn the per-PRB IoT baseline on the shim (on a clean carrier, before the jammer)."""
-    r = await http.post(f"{SHIM}/baseline/capture", params={"window": 15})
+    r = await http.post(f"{SHIM}/baseline/capture", params={"window": 30})
     return JSONResponse(r.json(), status_code=r.status_code)
 
 
