@@ -15,7 +15,7 @@ for now it is determistic rule that alarms mapping that comes from here, so the 
   3. find_counters(): lookup of counter definitions by alarm type or free-text symptom (for agents exploring).
 
 Deterministic and testable; the knowledge itself lives in catalogue.yaml. Used by:
-  * alarm_monitor.py   classify() on every pushed KPM report
+  * incident_classifier.py   classify() on every pushed KPM report
   * noc_live.py        correlate() behind the NOC recipe tools (query_alarm, query_rf_status, query_performance, ...)
   * mcp_telemetry.py   the same functions as MCP tools for any agent
 """
@@ -33,7 +33,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 SHIM = os.environ.get("OCUDU_SHIM_URL", "http://127.0.0.1:8180")  # E2-like shim (source of every live counter)
-IOT_THRESHOLD_DB = 12.0  # per-PRB IoT above which a PRB counts as interfered (same value the monitor subscribes with)
+IOT_THRESHOLD_DB = 12.0  # per-PRB IoT above which a PRB counts as interfered (same value the classifier subscribes with)
 # Why a counter is looked at during an investigation; correlate() groups its output in this order.
 ROLES = ("confirm", "localise", "impact", "rule_out", "mitigation")
 ROLE_TITLE = {"confirm": "Confirms the alarm", "localise": "Localises the problem", "impact": "Service impact",
@@ -57,12 +57,12 @@ def _first_ue(snap: dict) -> dict:
 
 
 def features(snap: dict, baseline: dict | None = None) -> dict:
-    """Numbers the detection rules are written against. baseline: healthy-cell values kept by the monitor
+    """Numbers the detection rules are written against. baseline: healthy-cell values kept by the classifier
     ({"ul_sinr_db", "ul_mcs", ..., "rtwp_dbm", "noise_floor_dbm"}).
 
     Flattens one KPM snapshot into scalar features (size of the widest interfered PRB range, carrier IoT, SINR
     drop vs the healthy baseline, share of the UE on interfered PRBs, blocked PRBs, ...). The *_rise / *_drop
-    features stay None until the monitor has a healthy baseline, so rules that need them cannot fire early.
+    features stay None until the classifier has a healthy baseline, so rules that need them cannot fire early.
     `service_impact` (BLER > 10 % or SINR drop > 5 dB) is what separates a harmless rise from a real fault.
     """
     baseline = baseline or {}
@@ -142,9 +142,9 @@ def _leaf_txt(r: dict, f: dict) -> str:
 def classify(snap: dict, baseline: dict | None = None, cat: dict | None = None) -> list[dict]:
     """Every alarm type whose detection rule matches the report, with severity and the evidence that matched.
 
-    Called by the alarm monitor on every pushed KPM report. Types that need a learned PRB baseline are skipped
+    Called by the incident classifier on every pushed KPM report. Types that need a learned PRB baseline are skipped
     until it exists. Severity is the first named severity rule that matches (catalogue order), else `default`.
-    The result also carries the type's raise/clear timers; the monitor applies them (persistence / hysteresis).
+    The result also carries the type's raise/clear timers; the classifier applies them (persistence / hysteresis).
     """
     cat = cat or CAT
     f = features(snap, baseline)

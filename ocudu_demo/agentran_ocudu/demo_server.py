@@ -3,7 +3,7 @@
 
 Runs, in one asyncio process:
   * the AgentRAN PRB interference agent (BaseAgent/SharedState, MCP tools -> oCUDU),
-  * the alarm monitor (RTWP / UL interference threshold alarm),
+  * the incident classifier (PM counters -> RTWP / UL interference alarm; not an FM alarm feed),
   * the NOC reasoning agent sessions (recipe prompt + SOP + tools, live tool answers, Nemotron on vLLM),
   * the dashboard (http://127.0.0.1:7870) with a server-sent event stream.
 
@@ -14,7 +14,7 @@ Role in the demo
 The orchestrator: it wires the pieces into one storyline and is what the presenter (dashboard) or the unattended
 scenario script drives.
 
-    interferer on  ->  shim KPMs  ->  AlarmMonitor raises alarm  ->  start_noc() (auto or button)
+    interferer on  ->  shim KPMs  ->  IncidentClassifier raises alarm  ->  start_noc() (auto or button)
         ->  NOC agent (noc_live) investigates  ->  apply_configuration  ->  AgentRAN agent blanks PRBs
         ->  verify  ->  AgentRAN closed loop releases PRBs when the interferer goes away
 
@@ -44,8 +44,8 @@ sys.path.insert(0, str(HERE.parents[1]))  # agentran repo root (agents/, shared/
 
 from shared.state import SharedState  # noqa: E402
 
-from agentran_ocudu import alarm_monitor, interference_agent, llm, noc_live  # noqa: E402
-from agentran_ocudu.alarm_monitor import AlarmMonitor  # noqa: E402
+from agentran_ocudu import incident_classifier, interference_agent, llm, noc_live  # noqa: E402
+from agentran_ocudu.incident_classifier import IncidentClassifier  # noqa: E402
 from agentran_ocudu.interference_agent import DEFAULT_INTENT, PRBInterferenceAgent  # noqa: E402
 from agentran_ocudu.noc_live import LiveTools, run_noc_session  # noqa: E402
 from agentran_ocudu.random_jammer import RandomJammer  # noqa: E402
@@ -67,7 +67,7 @@ class Bus:
         self.log = []
 
     def emit(self, typ, data=None):
-        """Publish one event {type, t, data}; passed as `emit` to the monitor, both agents and the NOC tools."""
+        """Publish one event {type, t, data}; passed as `emit` to the classifier, both agents and the NOC tools."""
         ev = {"type": typ, "t": time.time(), "data": data or {}}
         self.log.append(ev)
         self.log = self.log[-3000:]
@@ -88,18 +88,18 @@ noc = {"running": False, "task": None, "stop": None, "count": 0, "last": None}
 async def start_noc(alarm=None):
     """Open a NOC incident for `alarm` (default: the current top alarm) and work it in a background task.
 
-    Called by AlarmMonitor when auto-NOC is on, or from the dashboard button. Only one NOC session runs at a time
+    Called by IncidentClassifier when auto-NOC is on, or from the dashboard button. Only one NOC session runs at a time
     (returns False if one is already running). Without any alarm it still starts, from the latest KPIs, so the
     NOC agent can be shown on demand.
     """
     if noc["running"]:
         return False
-    alarm = alarm or monitor.alarm or {
-        "raised_at": time.time(), "kpi": monitor.last_status.get("kpi", {}), "baseline": monitor.baseline_kpis or {}}
+    alarm = alarm or classifier.alarm or {
+        "raised_at": time.time(), "kpi": classifier.last_status.get("kpi", {}), "baseline": classifier.baseline_kpis or {}}
     noc["count"] += 1
     noc["running"] = True
     noc["stop"] = asyncio.Event()
-    tools = LiveTools(monitor, agent, bus.emit)
+    tools = LiveTools(classifier, agent, bus.emit)
 
     async def runner():
         # the session's errors go to the dashboard instead of being lost in a background task
@@ -114,7 +114,7 @@ async def start_noc(alarm=None):
     return True
 
 
-monitor = AlarmMonitor(bus.emit, on_alarm=start_noc)  # alarm -> incident: the trigger of the agent chain
+classifier = IncidentClassifier(bus.emit, on_alarm=start_noc)  # alarm -> incident: the trigger of the agent chain
 
 
 async def _post_interferer(settings: dict, source: str = "operator") -> dict:
@@ -130,9 +130,9 @@ rjam = RandomJammer(lambda s: _post_interferer(s, "random"), bus.emit)  # unatte
 
 @contextlib.asynccontextmanager
 async def lifespan(_app):
-    """Start the long-running parts with the web server: the alarm monitor's KPM subscription and the AgentRAN
+    """Start the long-running parts with the web server: the incident classifier's KPM subscription and the AgentRAN
     agent (MCP session + closed loop, initially paused)."""
-    tasks = [asyncio.create_task(monitor.run()), asyncio.create_task(agent.start())]
+    tasks = [asyncio.create_task(classifier.run()), asyncio.create_task(agent.start())]
     yield
     for t in tasks:
         t.cancel()
@@ -183,7 +183,7 @@ async def _get(url, **params):
 @app.get("/api/state")
 async def state():
     """Everything the dashboard polls, in one call: shim snapshot + history + health, gNB blocklist, interferer
-    settings, LLM readiness, alarms and the monitor's why/why-not status, NOC and AgentRAN agent state."""
+    settings, LLM readiness, alarms and the classifier's why/why-not status, NOC and AgentRAN agent state."""
     snap, hist, health, blk, itf = await asyncio.gather(
         _get(f"{SHIM}/kpm/snapshot", window=5, threshold_db=12), _get(f"{SHIM}/kpm/history", seconds=180),
         _get(f"{SHIM}/health"), _get(f"{SHIM}/control/blocklist"), _get(f"{INTERFERER}/status"))
@@ -194,9 +194,9 @@ async def state():
         "baseline_at": bfile.stat().st_mtime if bfile.exists() else None,
         "noc": {"running": noc["running"], "count": noc["count"]},
         "llm_ready": await llm.ready(), "model": llm.MODEL,
-        "alarm": monitor.alarm, "alarms": monitor.active_alarms(), "alarm_status": monitor.last_status,
-        "kpm_subscription": {"sub": monitor.subscription, "reports": monitor.reports, "last_report_t": monitor.last_report_t}, "baseline_kpis": monitor.baseline_kpis,
-        "auto_noc": monitor.auto_noc, "noc_running": noc["running"],
+        "alarm": classifier.alarm, "alarms": classifier.active_alarms(), "alarm_status": classifier.last_status,
+        "kpm_subscription": {"sub": classifier.subscription, "reports": classifier.reports, "last_report_t": classifier.last_report_t}, "baseline_kpis": classifier.baseline_kpis,
+        "auto_noc": classifier.auto_noc, "noc_running": noc["running"],
         "agent": {"status": shared.get_status(agent.agent_type), "intent": shared.get_intent(agent.agent_type),
                   "ul_block": agent.current_ul_block, "busy": agent.lock.locked()},
     }
@@ -241,9 +241,9 @@ async def noc_stop():
 @app.post("/api/noc/auto")
 async def noc_auto(body: dict):
     """Presenter control: let a raised alarm open a NOC incident automatically."""
-    monitor.auto_noc = bool(body.get("enabled"))
-    bus.emit("noc_auto", {"enabled": monitor.auto_noc})
-    return {"auto_noc": monitor.auto_noc}
+    classifier.auto_noc = bool(body.get("enabled"))
+    bus.emit("noc_auto", {"enabled": classifier.auto_noc})
+    return {"auto_noc": classifier.auto_noc}
 
 
 @app.post("/api/agent/mode")
@@ -288,10 +288,10 @@ async def agents_info():
         "agentran": {"model": llm.MODEL, "intent": shared.get_intent(agent.agent_type), "config": interference_agent.CONFIG,
                      "system": ar_msgs[0]["content"], "user_template": ar_msgs[1]["content"], "mcp_tools": agent.mcp_tools,
                      "status": shared.get_status(agent.agent_type), "ul_block": agent.current_ul_block},
-        "monitor": {"iot_threshold_db": alarm_monitor.IOT_THRESHOLD_DB, "min_range_prbs": alarm_monitor.MIN_RANGE_PRBS,
-                    "rtwp_rise_db": alarm_monitor.RTWP_RISE_DB, "mean_iot_alarm_db": alarm_monitor.MEAN_IOT_ALARM_DB,
-                    "raise_after_s": alarm_monitor.RAISE_AFTER_S, "clear_after_s": alarm_monitor.CLEAR_AFTER_S},
-        "catalogue": alarm_monitor.catalogue.CAT,
+        "classifier": {"iot_threshold_db": incident_classifier.IOT_THRESHOLD_DB, "min_range_prbs": incident_classifier.MIN_RANGE_PRBS,
+                    "rtwp_rise_db": incident_classifier.RTWP_RISE_DB, "mean_iot_alarm_db": incident_classifier.MEAN_IOT_ALARM_DB,
+                    "raise_after_s": incident_classifier.RAISE_AFTER_S, "clear_after_s": incident_classifier.CLEAR_AFTER_S},
+        "catalogue": incident_classifier.catalogue.CAT,
     }
 
 
@@ -303,24 +303,24 @@ async def agentran_capabilities():
 
 @app.get("/api/catalogue")
 async def catalogue_view():
-    """The counter / alarm catalogue used for classification (monitor) and correlation (NOC tools)."""
-    return alarm_monitor.catalogue.CAT
+    """The counter / alarm catalogue used for classification (classifier) and correlation (NOC tools)."""
+    return incident_classifier.catalogue.CAT
 
 
 @app.get("/api/correlate")
 async def correlate_view(alarm_type: str = "", window: float = 10.0):
     """Live correlation for an alarm type (default: the active alarm), compared with the value before its onset."""
-    a = monitor.alarm
+    a = classifier.alarm
     t = alarm_type or (a or {}).get("type") or "RAN-003"
-    act = monitor.alarms.get(t)
-    res = await alarm_monitor.catalogue.correlate(t, (act or {}).get("onset_t"), window, http)
+    act = classifier.alarms.get(t)
+    res = await incident_classifier.catalogue.correlate(t, (act or {}).get("onset_t"), window, http)
     return {**res, "active_alarm": act and {k: act[k] for k in ("id", "severity", "raised_at", "onset_t")}}
 
 
 @app.get("/api/find_counters")
 async def find_counters_view(alarm_type: str = "", symptom: str = ""):
     """Catalogue lookup (counters by alarm type or by free-text symptom) for the catalogue page."""
-    return alarm_monitor.catalogue.find_counters(alarm_type, symptom)
+    return incident_classifier.catalogue.find_counters(alarm_type, symptom)
 
 
 @app.post("/api/reset")
@@ -328,7 +328,7 @@ async def reset():
     """Back to a clean cell: interferer off, NOC stopped, closed loop off, blocklist cleared."""
     if noc["stop"]:
         noc["stop"].set()
-    monitor.auto_noc = False
+    classifier.auto_noc = False
     rjam.stop()
     shared.set_status(agent.agent_type, "paused")
     await http.post(f"{INTERFERER}/interference", json={"enabled": False})

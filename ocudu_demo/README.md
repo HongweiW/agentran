@@ -4,13 +4,15 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 
 1. A **real 5G SA stack** (oCUDU gNB, srsUE, Open5GS) runs over ZMQ, with a UL channel emulator in between that can inject narrowband interference on any PRB range.
 2. **Standard-style counters** come out of the gNB: per-UE UL SINR/MCS/BLER/throughput (oCUDU JSON metrics), plus a new per-PRB UL noise-plus-interference counter (interference over thermal, IoT) from a PHY-tap plugin.
-3. A **fault-management monitor** raises an RTWP / UL-interference alarm at carrier level, as an OSS threshold alarm would. The shim pushes it a KPM report every second over a subscription (websocket `/kpm/subscribe`, in the style of an E2SM-KPM REPORT subscription), and the monitor checks the thresholds on each report.
+3. An **incident classifier** correlates the performance counters (PM / KPMs) into a classified incident: an RTWP / UL-interference alarm at carrier level, as an OSS threshold-crossing alarm would. The shim pushes it a KPM report every second over a subscription (websocket `/kpm/subscribe`, in the style of an E2SM-KPM REPORT subscription), and the classifier evaluates the catalogue's detection rules on each report.
+
+   > **Not an FM alarm monitor.** This module was called the *alarm monitor*, which suggested it watches fault-management (FM) alarms from the gNB. It does not: the gNB raises no FM alarms in this demo, and the classifier reads no alarm feed. Its only input is PM counters (per-PRB IoT, RTWP, UL SINR/BLER/MCS/throughput). It correlates several of them against a learned healthy baseline, decides which alarm type (incident class) they add up to, and *derives* the alarm (problem code, severity, probable causes, SOP) that opens the NOC incident.
 4. The **NOC reasoning agent** from NeMo-Skills (`recipes/noc-reasoning-agent`) works the incident. It uses the recipe's prompt, its 17 tool schemas and its `ran_interference_mitigation` SOP, running on a local **Nemotron-3-Nano** served by vLLM. Its tools are answered from the **live network** instead of replayed work logs. It localises the interference to PRBs and decides to blank them.
 5. Its `apply_configuration` hands the intent to the **AgentRAN PRB interference agent** (BaseAgent/SharedState, MCP tools, Nemotron). That agent picks the UL PRB blocklist under guardrails and pushes it to the **oCUDU scheduler** at runtime (`prb_blocklist_set`). It then verifies the KPIs and keeps supervising in closed loop. When the interferer goes away, it releases the PRBs.
 
 ```
  srsUE ──UL──► zmq_interferer.py ──► oCUDU gNB ──JSON metrics (ws :8101)──┐
-   ▲            (noise floor +        │  PHY tap: per-PRB N+I (udp :55555)─┼─► E2-like shim :8180 ──► alarm monitor
+   ▲            (noise floor +        │  PHY tap: per-PRB N+I (udp :55555)─┼─► E2-like shim :8180 ──► incident classifier
    └────DL──────  narrowband jammer)  │                                    │        ▲    │                 │
                                       └◄── prb_blocklist_set (ws :8101) ◄──┘        │    │ KPMs            ▼ incident
                                                                                     │    ▼          NOC reasoning agent
@@ -34,7 +36,7 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 | `agentran_ocudu/interference_agent.py` | AgentRAN PRB interference agent (closed loop / on demand) |
 | `agentran_ocudu/mcp_ocudu.py` | MCP server with the oCUDU control tools (counterpart of `mcp_local_UL.py`) |
 | `agentran_ocudu/noc_live.py` | NOC agent: recipe prompt, tools and SOP, live tool backends |
-| `agentran_ocudu/alarm_monitor.py` | Classifies every pushed KPM report (1 s period, 8 s window) into alarm types with the catalogue's detection rules; raise / clear lifecycle per type; KPI baseline |
+| `agentran_ocudu/incident_classifier.py` | Incident classifier (formerly `alarm_monitor.py`; it does not monitor FM alarms). Correlates the PM counters of every pushed KPM report (1 s period, 8 s window) into alarm types with the catalogue's detection rules; raise / clear lifecycle per type; KPI baseline |
 | `telemetry/catalogue.yaml` | Counter and alarm catalogue: what each counter means and where it comes from; per alarm type the detection rule, problem code, probable causes, SOP and the counters to check by role |
 | `telemetry/catalogue.py` | Deterministic logic over the catalogue: `classify` (counters → alarm type), `find_counters`, `get_counters`, `correlate` (alarm → counters, compared with the value before the onset) |
 | `telemetry/mcp_telemetry.py` | The same functions as a read-only MCP server for any agent |
@@ -65,8 +67,8 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 
 Knowledge about counters lives in one versioned file, `telemetry/catalogue.yaml`, and is used in two directions:
 
-* **Counters → alarm type (classification)** happens in the fault-management layer.
-  * The alarm monitor runs every alarm type's detection rule on each pushed KPM report.
+* **Counters → alarm type (classification)** happens in the incident classifier. It works on PM counters only; the alarm it raises is derived from them, not received from an FM source.
+  * The incident classifier runs every alarm type's detection rule on each pushed KPM report.
   * A match must persist (6 s for RAN-003) before an alarm is raised. Each type clears on its own timer.
   * The alarm carries its problem code, probable causes, the SOP to use and the rule conditions that matched.
   * The NOC agent therefore gets a classified alarm, and the alarm type selects the SOP. It is no longer fixed by `NOC_FAULT_CATEGORY`.
@@ -101,7 +103,7 @@ The tool **schemas** are the recipe's own (`prompts/prompt_incident.yaml`). The 
 1. `recipe_tools(capabilities)` loads the schemas. It builds `apply_configuration`'s `config_type` enum and description from the RAN controller's capabilities, which are discovered per incident (below). It also adds a free-text `parameters` argument.
 2. `run_noc_session()` sends them to Nemotron.
 3. `LiveTools.call()` dispatches each tool call to `t_<tool>`.
-4. `demo_server.py` creates `LiveTools` with the alarm monitor, the AgentRAN agent and the dashboard event bus.
+4. `demo_server.py` creates `LiveTools` with the incident classifier, the AgentRAN agent and the dashboard event bus.
 
 No tool answer is written by an LLM. Only `apply_configuration` triggers LLM reasoning, and it is AgentRAN's.
 
@@ -119,7 +121,7 @@ The LLM never runs a tool. It only writes text naming a tool and its arguments. 
                                                                    "arguments":"{...}"}]}
    LiveTools.call("query_alarm", args)        the connector
      getattr(self, "t_query_alarm")           name string -> Python method
-     await t_query_alarm(**args)              runs here (alarm monitor, shim, catalogue)
+     await t_query_alarm(**args)              runs here (incident classifier, shim, catalogue)
    messages.append({"role": "tool", ...})
    llm.chat(messages, tools)   ── next request, whole conversation ──►  ...
 ```
@@ -141,7 +143,7 @@ Agent frameworks (OpenAI Agents SDK, LangChain, the Anthropic tool runner) keep 
 | Group | Tool | Answer |
 |---|---|---|
 | **Live + another agent's reasoning** | `apply_configuration` | Hand-over to AgentRAN (see below). It returns the executed blocklist, AgentRAN's reasoning, guardrail notes and the KPIs 8 s after the change |
-| **Live** | `query_alarm` | Alarm monitor: active alarms, problem code, probable causes, rule evidence |
+| **Live** | `query_alarm` | Incident classifier: active alarms, problem code, probable causes, rule evidence |
 | | `query_performance` | `catalogue.correlate()`, role *impact* (plus *confirm* if the question is about interference) |
 | | `verify_recovery` | New shim snapshot vs the healthy baseline, blocklist, alarm state, SERVICE RESTORED / NOT RECOVERED |
 | | `inspect_logs` | Last `[W]`/`[E]` lines of the real `gnb.log` |
@@ -155,7 +157,7 @@ Agent frameworks (OpenAI Agents SDK, LangChain, the Anthropic tool runner) keep 
 | | `orchestrate_workload` | Not applicable (bare-metal gNB) |
 | | `execute_remote_action` | Always denied: the only write path is `apply_configuration` → AgentRAN |
 
-Live sources: the E2-like shim (`/kpm/snapshot`, `/health`, `/control/blocklist`), `catalogue.correlate()` and the alarm monitor.
+Live sources: the E2-like shim (`/kpm/snapshot`, `/health`, `/control/blocklist`), `catalogue.correlate()` and the incident classifier.
 
 The fixed answers are always "healthy". They let the agent rule causes out as the SOP asks, but they can never point it to another root cause. `query_external_factors` and `query_topology` also steer it towards an external interferer.
 
@@ -300,7 +302,7 @@ Click an agent in the architecture view to open its page:
   * **Correlation:** for the selected alarm type, the counters the NOC tools return, fetched live and grouped by role, with each one marked normal or deviating against the value before the onset.
   * **The catalogue itself:** all counters with their source and the role they play for the selected alarm type, plus a symptom search.
 * The **overview** shows the alarm type in the alarm pill and the story text, and has narrowband / wideband jammer presets: the wideband preset (PRB 0-105, INR 8 dB) raises RAN-004 instead of RAN-003. **Random jammer** (step 2) hands the jammer to `random_jammer.py` (see the scenario below). The **NOC page** shows the classified alarm (type, matched rule, probable causes) and the tool answers with deviating counters highlighted. Both the NOC page and the **AgentRAN page** show the evidence handed over with the intent.
-* **Message flow** (`#/flow`): one sequence diagram across operator, interferer, gNB, shim, monitor, NOC agent, LLM, AgentRAN and MCP. Click a message to see its payload. Routine closed-loop reads are hidden by default.
+* **Message flow** (`#/flow`): one sequence diagram across operator, interferer, gNB, shim, classifier, NOC agent, LLM, AgentRAN and MCP. Click a message to see its payload. Routine closed-loop reads are hidden by default.
 
 ### The scenario
 
@@ -341,7 +343,7 @@ Ports: vLLM 8000, gNB remote control 8101, shim 8180, interferer 8190, dashboard
   * `spur_guard()` in the shim caps a spur PRB's IoT at the lower of its nearest non-spur neighbours. A lone spur reads ~0 dB whatever the load does, and a jammer covering a spur PRB keeps it at the jammer level, so the range stays contiguous. The spur PRBs are `--spur-prbs` (default `3,5,69-71`) plus the learned ones, and are listed as `ue_spur_prbs` in the snapshot.
 
   The cost: under a spur the jammer itself can't be measured. A jammer whose edge is on a spur PRB is localised up to 2 PRBs short (PRB 70-76 is seen as 72-76), which AgentRAN's optional 1-2 guard PRBs cover. The ±2 PRB guard of the DM-RS measurement absorbs the in-band emission.
-* **Interference threshold.** A PRB counts as interfered when its IoT is above 12 dB. That threshold is used in the alarm monitor, in AgentRAN and in the NOC tools. With the DM-RS-based measurement, PRBs outside the jammer stay within a few dB, and the edge PRB next to the jammer reaches about +8 dB. The jammer itself is at about +25 dB. The old ~10 dB "secondary rise" near PRB 40-46 turned out to be UE emission next to its allocation, and it is gone with the new measurement.
+* **Interference threshold.** A PRB counts as interfered when its IoT is above 12 dB. That threshold is used in the incident classifier, in AgentRAN and in the NOC tools. With the DM-RS-based measurement, PRBs outside the jammer stay within a few dB, and the edge PRB next to the jammer reaches about +8 dB. The jammer itself is at about +25 dB. The old ~10 dB "secondary rise" near PRB 40-46 turned out to be UE emission next to its allocation, and it is gone with the new measurement.
 * **ZMQ runs slower than real time** (about 0.35×), so "seconds" in the KPIs are wall-clock seconds, not air-interface time.
 * **LLM start-up.** `scripts/llm.sh` starts vLLM in a container named `edge_llm` with 45 % of GPU memory (`LLM_GPU_MEM`), 32k context and prefix caching. If something else already serves port 8000 it leaves it alone. It does not use the recipe's `serve_nemotron_vllm.sh`: that script sets `VLLM_USE_FLASHINFER_MOE_FP8=1`, which on an SM90 GPU (no TRT-LLM MoE backend) spends about 30 minutes JIT-compiling FlashInfer MoE kernels before the server starts.
 * **First srsUE start in a fresh state directory is slow** (several minutes of FFTW planning). The wisdom is cached in `$DEMO_STATE/ue_home` and saved only when srsUE exits cleanly.

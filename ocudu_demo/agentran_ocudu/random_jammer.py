@@ -5,7 +5,7 @@ Role in the demo
 The manual jammer (dashboard step 2) shows one fault at a time. In random mode this task drives the same UL
 channel emulator (interference/zmq_interferer.py, POST /interference) by itself and lets the whole chain run
 without a presenter: the jammer appears, moves, changes kind (narrowband, pulsed, wideband) and goes away, and
-the alarm monitor, the NOC agent (auto-run) and AgentRAN's closed loop have to keep up with it.
+the incident classifier, the NOC agent (auto-run) and AgentRAN's closed loop have to keep up with it.
 
 Changes are deliberately slow (a dwell of `min_s`..`max_s` seconds, 60-150 s by default) so each state lasts
 long enough for the alarm, a NOC session (~1-2 min) and an AgentRAN verify cycle to complete.

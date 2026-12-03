@@ -193,7 +193,7 @@ pre.code, .payload { overflow-wrap: normal; }
     <thead><tr><th>Area</th><th>Where</th><th class="r">Lines</th><th>Language</th></tr></thead>
     <tbody>
       <tr><td>oCUDU patch: PRB blocklist, 2 remote commands, PHY-tap counter</td><td class="path">ocudu_patches/0001-…patch</td><td class="r">649 added</td><td>C++</td></tr>
-      <tr><td>Agents, monitor, orchestrator</td><td class="path">agentran_ocudu/*.py</td><td class="r">1,249</td><td>Python</td></tr>
+      <tr><td>Agents, classifier, orchestrator</td><td class="path">agentran_ocudu/*.py</td><td class="r">1,249</td><td>Python</td></tr>
       <tr><td>Counter catalogue: logic, MCP server, tests</td><td class="path">telemetry/*.py</td><td class="r">509</td><td>Python</td></tr>
       <tr><td>Counter catalogue: the knowledge</td><td class="path">telemetry/catalogue.yaml</td><td class="r">307</td><td>YAML</td></tr>
       <tr><td>E2-like shim</td><td class="path">e2/ocudu_e2_shim.py</td><td class="r">514</td><td>Python</td></tr>
@@ -222,7 +222,7 @@ pre.code, .payload { overflow-wrap: normal; }
   <div class="prose">
     <div class="step">STEP 2 · RUNTIME</div>
     <h2>Seven processes on one machine</h2>
-    <p>When you debug, first find which process the code runs in. The demo runs as separate processes that talk over websockets, REST, UDP and ZMQ. The demo server holds most of the logic in one asyncio event loop: the alarm monitor, the NOC sessions and the AgentRAN agent, with the MCP server as a child process on stdio. Click a process to see its modules, ports, logs and how it is started.</p>
+    <p>When you debug, first find which process the code runs in. The demo runs as separate processes that talk over websockets, REST, UDP and ZMQ. The demo server holds most of the logic in one asyncio event loop: the incident classifier, the NOC sessions and the AgentRAN agent, with the MCP server as a child process on stdio. Click a process to see its modules, ports, logs and how it is started.</p>
   </div>
   <div class="bench">
     <svg id="procs" viewBox="0 0 960 470" role="img" aria-label="Processes of the demo and how they connect"></svg>
@@ -264,7 +264,7 @@ pre.code, .payload { overflow-wrap: normal; }
     <div class="step">STEP 5 · THE LOGIC THAT DECIDES</div>
     <h2>Five pieces of logic worth knowing</h2>
     <p>Most of the code moves data from one place to another. Five places make decisions, and these are the ones to understand before you change behaviour. The first two below run the same algorithm as the Python code, ported line by line.</p>
-    <h3 style="margin-top:10px">5a · Alarm lifecycle (alarm_monitor.on_report)</h3>
+    <h3 style="margin-top:10px">5a · Alarm lifecycle (incident_classifier.on_report)</h3>
     <p>Every pushed KPM report is checked against each alarm type's rule. A match only becomes an alarm after it has held for <code>raise_after_s</code>. One report that does not match resets the pending timer. An active alarm clears after its rule has failed for more than <code>clear_after_s</code>, and a single matching report in between restarts that clear timer. Click the seconds to change when the rule matches.</p>
   </div>
   <div class="bench">
@@ -275,7 +275,7 @@ pre.code, .payload { overflow-wrap: normal; }
     <div style="display:grid;gap:4px">
       <div class="cap">Rule matches (click to toggle), one KPM report per second</div>
       <div class="strip" id="lIn" role="group" aria-label="Rule match per second"></div>
-      <div class="cap">Alarm state the monitor computes</div>
+      <div class="cap">Alarm state the classifier computes</div>
       <div class="strip st" id="lOut"></div>
       <div class="axis" id="lAxis"></div>
     </div>
@@ -285,7 +285,7 @@ pre.code, .payload { overflow-wrap: normal; }
       <span><span class="sw" style="background:var(--alarm);opacity:.4"></span>active, clear timer running</span>
     </div>
     <div class="readouts" id="lRead"></div>
-    <div class="cap">Port of the per-type loop in <code>AlarmMonitor.on_report</code> (alarm_monitor.py:96), with reports idealised to exactly 1 s apart. In the real demo each report averages the last 8 s, so the rule itself starts matching a few seconds after the jammer goes on.</div>
+    <div class="cap">Port of the per-type loop in <code>IncidentClassifier.on_report</code> (incident_classifier.py:120), with reports idealised to exactly 1 s apart. In the real demo each report averages the last 8 s, so the rule itself starts matching a few seconds after the jammer goes on.</div>
   </div>
 
   <div class="prose">
@@ -388,7 +388,7 @@ void apply(unsigned cell_index, direction dir, unsigned bwp_crb_start, Bitmap&am
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LC = { gnb: 'var(--radio)', itf: 'var(--alarm)', shim: 'var(--meas)', cat: 'var(--meas)', mon: 'var(--alarm)', noc: 'var(--noc)', llm: 'var(--llm)', ar: 'var(--ar)', mcp: 'var(--ar)', ui: 'var(--ui)' };
-const LN = { gnb: 'oCUDU gNB', itf: 'interferer', shim: 'E2 shim', cat: 'catalogue', mon: 'monitor', noc: 'NOC agent', llm: 'Nemotron', ar: 'AgentRAN', mcp: 'MCP', ui: 'server / UI' };
+const LN = { gnb: 'oCUDU gNB', itf: 'interferer', shim: 'E2 shim', cat: 'catalogue', mon: 'classifier', noc: 'NOC agent', llm: 'Nemotron', ar: 'AgentRAN', mcp: 'MCP', ui: 'server / UI' };
 const lane = k => `<span class="lane" style="--lc:${LC[k]}">${LN[k]}</span>`;
 const ORG = { new: 'new', patch: 'patched', reuse: 'reused', ext: 'external' };
 const org = k => `<span class="org ${k}">${ORG[k]}</span>`;
@@ -398,8 +398,8 @@ const ORIGIN = [
   ['new', 'demo', 'E2-like shim', 'e2/ocudu_e2_shim.py', 'Turns gNB metrics and PHY-tap reports into KPMs (REST and a push subscription). Maps control requests to gNB remote commands.',
     ['Plays the role that InfluxDB, dl_metrics_forwarder.py and UL_control_termination.py play for AgentRAN\'s OAI setup.', 'Not a real E2 node: oCUDU has a real E2 agent (lib/e2: E2SM-KPM, RC, CCC), which the demo does not use.']],
   ['new', 'demo', 'Counter catalogue', 'telemetry/catalogue.yaml, catalogue.py, mcp_telemetry.py', '23 counters and 4 alarm types, plus deterministic classify() and correlate(). Also exposed as an MCP server.',
-    ['Used by the alarm monitor (classification) and by the NOC tools (correlation).', 'mcp_telemetry.py offers the same functions to any MCP client. The demo does not start it.']],
-  ['new', 'demo', 'Alarm monitor', 'agentran_ocudu/alarm_monitor.py', 'Subscribes to KPM reports, classifies each one, and runs the raise and clear lifecycle per alarm type. Keeps the KPI baseline.', []],
+    ['Used by the incident classifier (classification) and by the NOC tools (correlation).', 'mcp_telemetry.py offers the same functions to any MCP client. The demo does not start it.']],
+  ['new', 'demo', 'Incident classifier', 'agentran_ocudu/incident_classifier.py', 'Subscribes to KPM reports, classifies each one, and runs the raise and clear lifecycle per alarm type. Keeps the KPI baseline.', []],
   ['new', 'demo', 'NOC live tools and session loop', 'agentran_ocudu/noc_live.py', 'Runs the recipe\'s ReAct loop against vLLM. Answers its 17 tools from the live network. apply_configuration hands over to AgentRAN.', []],
   ['new', 'demo', 'PRB interference agent', 'agentran_ocudu/interference_agent.py', 'An AgentRAN agent: sense through MCP, decide with Nemotron, guardrails, act, verify. Runs on demand and in closed loop.', []],
   ['new', 'demo', 'oCUDU MCP server', 'agentran_ocudu/mcp_ocudu.py', 'Four MCP tools over the shim REST API. It is the counterpart of AgentRAN\'s mcp_local_UL.py for OAI.', []],
@@ -455,7 +455,7 @@ const PROCS = [
     m: ['FastAPI :8180', 'metrics + blocklist tasks', 'UDP :55555 listener', 'WS /kpm/subscribe'],
     d: { start: 'scripts/demo.sh start', ports: 'HTTP/WS :8180, UDP :55555, client of ws :8101', logs: '~/agentran_demo/logs/shim.out', cfg: '--gnb-ws, --udp, --cal-dbm; baseline in ~/agentran_demo/state/prb_baseline.json', note: 'History holds 900 s in memory. Endpoints that read the deques must be async def (one event-loop thread). Sync handlers run in a threadpool and raised "deque mutated during iteration".' } },
   { id: 'demo', x: 360, y: 200, w: 240, h: 234, c: 'var(--noc)', t: 'Demo server (Python)', s: 'agentran_ocudu/demo_server.py',
-    m: ['FastAPI :7870 + static dashboard', 'Bus (events, SSE)', 'task: AlarmMonitor.run', 'task: PRBInterferenceAgent.start', 'task per incident: run_noc_session', 'imports telemetry.catalogue', 'child: mcp_ocudu.py (stdio)', 'one asyncio event loop'],
+    m: ['FastAPI :7870 + static dashboard', 'Bus (events, SSE)', 'task: IncidentClassifier.run', 'task: PRBInterferenceAgent.start', 'task per incident: run_noc_session', 'imports telemetry.catalogue', 'child: mcp_ocudu.py (stdio)', 'one asyncio event loop'],
     d: { start: 'scripts/demo.sh start', ports: 'HTTP :7870; client of :8180 (WS + REST), :8190, :8000', logs: '~/agentran_demo/logs/demo.out; NOC runs in ~/agentran_demo/state/noc_runs/*.json; tickets.jsonl', cfg: 'env: OCUDU_SHIM_URL, OCUDU_SHIM_WS, INTERFERER_URL, VLLM_URL, VLLM_MODEL, NOC_RECIPE_DIR, PRB_AGENT_INTERVAL, DEMO_STATE', note: 'SIGTERM can hang while SSE clients are connected. Restart it with kill -9 on the pid in ~/agentran_demo/logs/run/demo.pid, then demo.sh start.' } },
   { id: 'llm', x: 700, y: 40, w: 240, h: 92, c: 'var(--llm)', t: 'vLLM · Nemotron (container)', s: 'scripts/llm.sh, container edge_llm',
     m: ['OpenAI API :8000/v1', 'shared by NOC agent and AgentRAN'],
@@ -531,7 +531,7 @@ const MODS = [
     ['State.prb_summary', '225', 'Over a window: linear-average N+I per PRB, IoT = N+I − per-PRB baseline (then spur_guard), ranges above the threshold, PUSCH usage map, share of the UE on interfered PRBs, RTWP, noise floor, carrier IoT.', 'make_snapshot'],
     ['State.ue_summary / cell_summary', '299 / 343', 'Window means of per-UE metrics (SINR, MCS, BLER from ok/nok, bitrate, BSR, PHR, TA, DL CQI) and cell metrics.', 'make_snapshot'],
     ['make_snapshot', '505', 'Puts {cell, ues, prb_interference} together. This is what every reader of KPMs receives.', '/kpm/snapshot, kpm_subscribe'],
-    ['kpm_subscribe', '524', 'WS /kpm/subscribe: reads {report_period_s, window_s, threshold_db} once, then pushes a kpm_report (snapshot + cached blocklist) every period.', 'AlarmMonitor.run'],
+    ['kpm_subscribe', '524', 'WS /kpm/subscribe: reads {report_period_s, window_s, threshold_db} once, then pushes a kpm_report (snapshot + cached blocklist) every period.', 'IncidentClassifier.run'],
     ['State.capture_baseline / load_baseline', '180 / 212', 'Per-PRB 90th-percentile N+I over the last 30 s with the jammer off (the p90 keeps the UE spurs\' higher state), saved to prb_baseline.json with the learned spur PRBs (> 10 dB over the carrier median). IoT is measured against it.', 'POST /baseline/capture'],
     ['spur_guard / parse_prbs', '74 / 62', 'srsUE spur PRBs (--spur-prbs, default 3,5,69-71, plus the learned ones): a spur PRB\'s IoT is capped at the lower of its nearest non-spur neighbours. A lone spur reads ~0 dB; a jammer covering it keeps the range contiguous.', 'prb_summary, history'],
     ['State.history', '358', 'Time series for the dashboard and for the catalogue\'s "before onset" values.', '/kpm/history'],
@@ -546,9 +546,9 @@ const MODS = [
     ['alarm_types.<id>.sop', '—', 'A key into the NOC recipe\'s SOPs. It becomes the incident\'s fault_category.', 'noc_live.build_incident_row'],
   ]],
   ['telemetry/catalogue.py', '360', 'new', 'cat', 'Measurement', 'Deterministic logic over the YAML, with no LLM involved. Classification and correlation both live here.', [
-    ['features', '42', 'Turns one snapshot plus the monitor\'s baseline into the numbers the rules are written against (max_interfered_range_prbs, carrier_iot_db, elevated_3db_fraction, rtwp_rise_db, ul_sinr_drop_db, service_impact, ul_blocked_prbs, ...).', 'classify, AlarmMonitor.on_report'],
+    ['features', '42', 'Turns one snapshot plus the classifier\'s baseline into the numbers the rules are written against (max_interfered_range_prbs, carrier_iot_db, elevated_3db_fraction, rtwp_rise_db, ul_sinr_drop_db, service_impact, ul_blocked_prbs, ...).', 'classify, IncidentClassifier.on_report'],
     ['eval_rule', '83', 'Evaluates all / any / leaf recursively. A leaf on a missing feature is false. The trace records the leaves that decided the result.', 'classify'],
-    ['classify', '113', 'Every alarm type whose rule matches, with severity, SOP, causes, timers and evidence. Types with needs_baseline are skipped until the baseline is learned.', 'AlarmMonitor.on_report'],
+    ['classify', '113', 'Every alarm type whose rule matches, with severity, SOP, causes, timers and evidence. Types with needs_baseline are skipped until the baseline is learned.', 'IncidentClassifier.on_report'],
     ['correlate', '287', 'Fetches all counters mapped to the alarm type, groups them by role, lists the deviating ones and builds a verdict.', 'LiveTools._corr, /api/correlate, mcp_telemetry'],
     ['get_counters', '264', 'One _fetch (snapshot + blocklist + 180 s history), then _value, _before and _status per counter.', 'correlate'],
     ['_before / _status', '203 / 222', 'Mean over [onset − 40 s, onset − 5 s]; normal or DEVIATES by the YAML rule (see 5c).', 'get_counters'],
@@ -556,9 +556,9 @@ const MODS = [
     ['temporal_pattern', '331', 'Onset, duty cycle and spread of the IoT on the interfered PRBs: constant, intermittent or fluctuating.', '_value (computed: temporal)'],
     ['find_counters', '136', 'By alarm type, returns its counters by role. By free-text symptom, returns keyword matches with synonyms and the best alarm types.', '/api/find_counters, mcp_telemetry'],
   ]],
-  ['agentran_ocudu/alarm_monitor.py', '158', 'new', 'mon', 'Agents', 'The fault-management layer: counters in, classified alarms out.', [
-    ['AlarmMonitor.run', '71', 'Opens WS /kpm/subscribe with period 1 s and window 8 s, and calls on_report for every kpm_report. Reconnects every 2 s.', 'demo_server lifespan task'],
-    ['AlarmMonitor.on_report', '96', 'Runs features + classify, learns the baseline while healthy, and runs pending → raise → update → clear per type. Emits alarm_raised, alarm_update and alarm_cleared as copies.', 'run'],
+  ['agentran_ocudu/incident_classifier.py', '194', 'new', 'mon', 'Agents', 'Incident classifier (formerly alarm_monitor.py). Not an FM alarm monitor: PM counters in, correlated against a healthy baseline, classified alarm / incident out.', [
+    ['IncidentClassifier.run', '91', 'Opens WS /kpm/subscribe with period 1 s and window 8 s, and calls on_report for every kpm_report. Reconnects every 2 s.', 'demo_server lifespan task'],
+    ['IncidentClassifier.on_report', '120', 'Runs features + classify, learns the baseline while healthy, and runs pending → raise → update → clear per type. Emits alarm_raised, alarm_update and alarm_cleared as copies.', 'run'],
     ['alarm (property)', '56', 'The most severe active alarm, the one an incident is opened for.', 'noc_live, demo_server'],
     ['active_alarms / baseline', '62 / 65', 'Active alarms sorted by severity; baseline KPIs plus RTWP and noise floor for features().', 'noc_live, on_report'],
   ]],
@@ -596,11 +596,11 @@ const MODS = [
     ['ready', '46', 'A cheap models call, used to skip closed-loop cycles while vLLM is down.', '_loop, /api/state'],
   ]],
   ['agentran_ocudu/demo_server.py', '357', 'new', 'ui', 'Orchestrator + UI', 'Wires everything together and serves the dashboard.', [
-    ['module level', '45–128', 'Creates bus, SharedState (AgentRAN paused = closed loop off), agent, monitor(on_alarm=start_noc), rjam (RandomJammer).', 'import'],
-    ['lifespan', '132', 'Starts the monitor.run and agent.start tasks.', 'uvicorn'],
+    ['module level', '45–128', 'Creates bus, SharedState (AgentRAN paused = closed loop off), agent, classifier(on_alarm=start_noc), rjam (RandomJammer).', 'import'],
+    ['lifespan', '132', 'Starts the classifier.run and agent.start tasks.', 'uvicorn'],
     ['Bus.emit', '69', 'Appends to the 3,000-event log and fans out to SSE queues.', 'every component'],
     ['start_noc', '88', 'One NOC session at a time. Builds LiveTools and starts run_noc_session as a task.', '/api/noc/run, auto-run on alarm'],
-    ['state', '184', '/api/state: one gathered read of the shim, interferer and history, plus monitor, NOC, agent and random-jammer state.', 'dashboard poll, every 1 s'],
+    ['state', '184', '/api/state: one gathered read of the shim, interferer and history, plus classifier, NOC, agent and random-jammer state.', 'dashboard poll, every 1 s'],
     ['agents_info', '276', '/api/agents/info: prompts, tools, SOP, guardrails and the catalogue, for the detail pages.', 'dashboard loadInfo'],
     ['correlate_view / find_counters_view', '311 / 321', '/api/correlate and /api/find_counters for the Counters & alarms page.', 'catalogue.js'],
     ['reset / set_interferer / agent_mode', '327 / 206 / 250', 'Operator controls: back to a clean cell, set the jammer (stops random mode), closed loop on or off.', 'dashboard buttons'],
@@ -644,19 +644,19 @@ drawMods();
 
 /* ================================================================ 4. call paths */
 const TRACES = [
-  ['Counters → alarm', 'Runs all the time. Every 500 ms the tap reports; every 1 s the shim pushes a report and the monitor classifies it.', [
+  ['Counters → alarm', 'Runs all the time. Every 500 ms the tap reports; every 1 s the shim pushes a report and the classifier classifies it.', [
     ['gnb', 'prb_interference_tap.cpp:257 handle_ul_symbol', 'oCUDU\'s upper PHY calls the tap for every received UL symbol, with the PUSCH, PUCCH and SRS PDUs of the slot. The tap marks occupied PRBs (±2 guard) and the PUSCH PRBs with empty DM-RS REs.'],
     ['gnb', ':369 measure → :121 add_slot → :170 report', 'On the last symbol it measures N+I per PRB and accumulates it. Every 500 ms it sends UDP JSON to 127.0.0.1:55555: {"type":"prb_ni","nof_prb":106,"ni_db":[…],"pusch_use":[…],…}.'],
     ['gnb', 'remote control ws :8101 (upstream)', 'In parallel, the gNB pushes its JSON metrics (cells[].ue_list[]) every 1000 ms to any client that sent {"cmd":"metrics_subscribe"}.'],
     ['shim', 'ocudu_e2_shim.py:325 → State.on_prb :91 · metrics_task :291 → on_metrics :72', 'The shim stores both streams with timestamps in 900 s deques.'],
     ['shim', ':381 kpm_subscribe → :365 make_snapshot → prb_summary :132', 'Every report_period_s (1 s) it aggregates the last window_s (8 s): IoT per PRB against the learned baseline, interfered ranges, PUSCH usage, UE KPIs. It sends {"type":"kpm_report","seq":n,…,"blocklist":{…}}.'],
-    ['mon', 'alarm_monitor.py:71 run → :96 on_report', 'The monitor receives the pushed report on its subscription.'],
-    ['cat', 'catalogue.py:42 features → :113 classify → :83 eval_rule', 'The features are computed against the monitor\'s baseline, and each alarm type\'s detect rule from catalogue.yaml is evaluated. The result is a list of matches with severity, SOP and evidence.'],
+    ['mon', 'incident_classifier.py:91 run → :120 on_report', 'The classifier receives the pushed report on its subscription.'],
+    ['cat', 'catalogue.py:42 features → :113 classify → :83 eval_rule', 'The features are computed against the classifier\'s baseline, and each alarm type\'s detect rule from catalogue.yaml is evaluated. The result is a list of matches with severity, SOP and evidence.'],
     ['mon', 'on_report lifecycle', 'After raise_after_s (6 s for RAN-003) of continuous matches it creates ALM-000n {type, problem_code, sop, severity, onset_t, evidence, kpi, baseline} and emits alarm_raised (a copy).'],
     ['ui', 'demo_server.py:49 Bus.emit → :110 SSE → core.js connect', 'The event reaches every open dashboard page. If auto-run is on and this is now the top alarm, on_alarm = start_noc opens an incident.'],
   ]],
   ['Alarm → diagnosis', 'The NOC agent works the incident with the recipe\'s SOP. It reads counters only through tools, and the catalogue decides which counters each tool returns.', [
-    ['ui', 'demo_server.py:165 /api/noc/run → :66 start_noc', 'Creates LiveTools(monitor, agent, emit) and a task running run_noc_session(alarm).'],
+    ['ui', 'demo_server.py:165 /api/noc/run → :66 start_noc', 'Creates LiveTools(classifier, agent, emit) and a task running run_noc_session(alarm).'],
     ['noc', 'noc_live.py:70 build_incident_row → :93 build_prompt', 'fault_category = alarm.sop (for example ran_interference_mitigation). The recipe\'s core.load_prompt_and_tools() and core.sop_for() give the user prompt with the SOP; the system prompt is core.DEFAULT_SYSTEM plus one demo sentence.'],
     ['llm', 'llm.py:28 chat (temperature 0.6, tools = recipe_tools())', 'POST :8000/v1/chat/completions with thinking on. The reply carries reasoning, content and tool_calls. If the model wrote the calls as text, core.fallback_tool_calls recovers them.'],
     ['noc', ':146 LiveTools.call → :156 t_query_alarm', 'Usually the first tool. It returns the classified alarm: type, problem code, probable causes, matched rule conditions.'],
@@ -699,7 +699,7 @@ $('tPrev').onclick = () => { if (tStep > 0) tStep--; else if (tSel > 0) { tSel--
 $('tNext').onclick = () => { if (tStep < TRACES[tSel][2].length - 1) tStep++; else if (tSel < TRACES.length - 1) { tSel++; tStep = 0; } drawTrace(); };
 drawTrace();
 
-/* ================================================================ 5a. lifecycle (port of AlarmMonitor.on_report, one type) */
+/* ================================================================ 5a. lifecycle (port of IncidentClassifier.on_report, one type) */
 const LTYPES = { 'RAN-003': [6, 20], 'RAN-004': [6, 20], 'SVC-005': [10, 20] };
 const LT = 90;
 let lType = 'RAN-003', lM = [];
@@ -804,7 +804,7 @@ loadG(0);
 
 /* ================================================================ 6. contracts */
 const PAY = [
-  ['kpm_report', 'Produced by the shim (kpm_subscribe). Read by AlarmMonitor.on_report → catalogue.features. GET /kpm/snapshot returns the same body without type, id, seq and blocklist; mcp_ocudu, catalogue._fetch and LiveTools._snap read it. Example: a live report from the clean cell, 2026-11-29, with lists shortened.',
+  ['kpm_report', 'Produced by the shim (kpm_subscribe). Read by IncidentClassifier.on_report → catalogue.features. GET /kpm/snapshot returns the same body without type, id, seq and blocklist; mcp_ocudu, catalogue._fetch and LiveTools._snap read it. Example: a live report from the clean cell, 2026-11-29, with lists shortened.',
 `{"type": "kpm_report", "id": "sub-…", "seq": …, "report_period_s": 1.0, "ts": 1795938580.05, "window_s": 8.0,
  "cell": {"pci": 1, "average_latency": 32, "max_latency": 5585, "nof_failed_uci_allocs": 0,
           "late_ul_harqs": 0, "late_dl_harqs": 0, "failed_ul_pdcch": 0, …},
@@ -821,7 +821,7 @@ const PAY = [
 
 While jammed, elevated_ranges_detail holds entries such as
  {"prbs": "20-35", "start": 20, "stop": 36, "mean_ni_dbm": -69.3, "mean_iot_db": 25.1, "max_iot_db": 25.1}`],
-  ['alarm', 'Produced by AlarmMonitor.on_report. Read by noc_live (build_incident_row, t_query_alarm, _alarm_type), /api/state and the dashboard. Emitted as a copy in alarm_raised, alarm_update and alarm_cleared. Values from the run of 2026-11-28 22:43 (INC-LIVE-00001); timestamps elided.',
+  ['alarm', 'Produced by IncidentClassifier.on_report. Read by noc_live (build_incident_row, t_query_alarm, _alarm_type), /api/state and the dashboard. Emitted as a copy in alarm_raised, alarm_update and alarm_cleared. Values from the run of 2026-11-28 22:43 (INC-LIVE-00001); timestamps elided.',
 `{"id": "ALM-0001", "type": "RAN-003",
  "name": "High RTWP / UL interference (narrowband) (RAN-003)", "problem_code": "RAN-003",
  "sop": "ran_interference_mitigation", "severity": "MAJOR", "clear_after_s": 20,
@@ -879,7 +879,7 @@ function drawPay() {
 }
 drawPay();
 const EVENTS = [
-  ['alarm_raised · alarm_update · alarm_cleared', 'mon', 'alarm_monitor.on_report', 'overview pills and story, NOC page, flow, architecture'],
+  ['alarm_raised · alarm_update · alarm_cleared', 'mon', 'incident_classifier.on_report', 'overview pills and story, NOC page, flow, architecture'],
   ['noc_start · noc_turn_start · noc_turn', 'noc', 'noc_live.run_noc_session', 'NOC page: prompts, reasoning per turn'],
   ['noc_tool_call · noc_tool_result', 'noc', 'run_noc_session', 'NOC page tool cards (backend lane from NOC_TOOL_BACKEND), flow'],
   ['noc_handover', 'noc', 't_apply_configuration', 'NOC page hand-over, AgentRAN page, flow "intent + evidence"'],
@@ -894,7 +894,7 @@ $('evTable').innerHTML = '<thead><tr><th>Event types</th><th>From</th><th>Emitte
   + EVENTS.map(([t, l, w, s]) => `<tr><td><code>${esc(t)}</code></td><td>${l.split(' / ').map(lane).join(' ')}</td><td class="cap">${esc(w)}</td><td class="cap">${esc(s)}</td></tr>`).join('') + '</tbody>';
 const EPS = [
   ['gNB :8101 (ws)', 'metrics_subscribe · prb_blocklist_set · prb_blocklist_get', 'shim'],
-  ['shim :8180', 'GET /health · /kpm/snapshot · /kpm/history · /prb_ni/latest · /prb_ni/history · /control/blocklist · /control/log · /baseline; POST /control/prb_blocklist · /baseline/capture; WS /kpm/subscribe', 'monitor, catalogue, MCP, demo server'],
+  ['shim :8180', 'GET /health · /kpm/snapshot · /kpm/history · /prb_ni/latest · /prb_ni/history · /control/blocklist · /control/log · /baseline; POST /control/prb_blocklist · /baseline/capture; WS /kpm/subscribe', 'classifier, catalogue, MCP, demo server'],
   ['interferer :8190', 'GET /status · /spectrum; POST /interference · /noise', 'demo server, scenario script'],
   ['demo server :7870', 'GET / · /api/state · /api/events (SSE) · /api/agents/info · /api/catalogue · /api/correlate · /api/find_counters; POST /api/interferer · /api/interferer/random · /api/noc/run · /api/noc/stop · /api/noc/auto · /api/agent/mode · /api/agent/evaluate · /api/agent/clear · /api/reset · /api/baseline/capture', 'dashboard, scenario script'],
   ['MCP mcp_ocudu.py (stdio)', 'get_kpm_snapshot · get_prb_blocklist · set_ul_prb_blocklist · clear_ul_prb_blocklist', 'AgentRAN agent'],
@@ -910,7 +910,7 @@ const RECIPES = [
     'In <code>telemetry/catalogue.yaml</code> add <code>alarm_types.&lt;ID&gt;</code>: name, problem_code, sop (it must be a key in the recipe\'s <code>reasoning_processes.py</code>, or <code>sop_for</code> falls back to its default), probable_causes, keywords, raise_after_s, clear_after_s, detect, severity, and counters by role.',
     'If the rule needs a number that <code>catalogue.features()</code> does not compute yet, add it there. That is the only code change.',
     'Add a synthetic-report test in <code>telemetry/test_catalogue.py</code> and run <code>python -m telemetry.test_catalogue</code>. Check that the new type does not also match the existing cases.',
-    'Restart the demo server. The monitor, the NOC tools, /api/catalogue and the Counters & alarms page pick it up with no further edits.']],
+    'Restart the demo server. The classifier, the NOC tools, /api/catalogue and the Counters & alarms page pick it up with no further edits.']],
   ['Add a counter', [
     'Add <code>counters.&lt;id&gt;</code> with <code>path</code> (where it sits in the snapshot), or <code>computed</code>; <code>history</code> if the shim\'s /kpm/history rows carry it (needed for "before onset"); and a <code>normal</code> rule.',
     'If the value is not in the snapshot yet, add it in the shim: <code>ue_summary</code> / <code>cell_summary</code> / <code>prb_summary</code>, and in <code>State.history</code> for the time series.',
@@ -941,8 +941,8 @@ $('recipes').innerHTML = RECIPES.map(([t, s], i) => `<details ${i === 0 ? 'open'
 /* ================================================================ 8. sharp edges */
 const EDGES = [
   ['One cell, one UE.', '<code>catalogue._first_ue</code>, <code>LiveTools._ue</code> and <code>_kpi_brief</code> take the first UE. The blocklist cache and all MCP calls use <code>cell_index 0</code>. Multi-UE features would need per-UE aggregation in the shim and the catalogue.'],
-  ['The 12 dB interference threshold is in four places.', '<code>catalogue.IOT_THRESHOLD_DB</code> (the monitor imports it), <code>interference_agent.CONFIG["iot_threshold_db"]</code>, <code>threshold_db=12</code> in <code>LiveTools._snap</code>, and <code>IOT_THR</code> in overview.js. Change them together.'],
-  ['RAN-003 constants in alarm_monitor.py are documentation only.', '<code>MIN_RANGE_PRBS</code>, <code>RTWP_RISE_DB</code> and <code>MEAN_IOT_ALARM_DB</code> are shown on the dashboard. The real rule is in catalogue.yaml.'],
+  ['The 12 dB interference threshold is in four places.', '<code>catalogue.IOT_THRESHOLD_DB</code> (the classifier imports it), <code>interference_agent.CONFIG["iot_threshold_db"]</code>, <code>threshold_db=12</code> in <code>LiveTools._snap</code>, and <code>IOT_THR</code> in overview.js. Change them together.'],
+  ['RAN-003 constants in incident_classifier.py are documentation only.', '<code>MIN_RANGE_PRBS</code>, <code>RTWP_RISE_DB</code> and <code>MEAN_IOT_ALARM_DB</code> are shown on the dashboard. The real rule is in catalogue.yaml.'],
   ['Hand-over detection is a keyword match.', '<code>t_apply_configuration</code> treats any config_type or parameters text that mentions prb, interf, block, … as a PRB request. It always applies AgentRAN\'s own ranges, not the numbers the NOC agent wrote.'],
   ['Site facts are static text.', 'Topology, power, containers, signalling and RF hardware status in <code>LiveTools</code> are fixed strings for the lab site, not live checks.'],
   ['The recipe is a code dependency.', 'recipe_core.py reads <code>prompts/prompt_incident.yaml</code> and <code>scripts/utils/reasoning_processes.py</code> from the recipe. A recipe update that changes their format or the SOP keys breaks the NOC agent. Pin the NeMo-Skills checkout or test after updating it.'],

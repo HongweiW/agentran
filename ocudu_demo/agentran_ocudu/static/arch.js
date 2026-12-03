@@ -5,7 +5,7 @@ const NODES = {
   ue:   { x: 78,  y: 72,  w: 120, h: 62, name: 'srsUE', tag: 'UE', tc: '#334155', role: ['UL iperf 30 Mbps'], go: '#/flow' },
   itf:  { x: 236, y: 72,  w: 140, h: 62, name: 'Interferer', tag: 'channel', tc: '#4a1d2a', role: ['UL noise + jammer'], go: '#/flow' },
   gnb:  { x: 448, y: 72,  w: 248, h: 62, name: 'oCUDU gNB', tag: 'RAN', tc: '#1e3a8a', role: ['scheduler PRB blocklist · PHY tap per-PRB N+I'], go: '#/flow' },
-  mon:  { x: 92,  y: 186, w: 150, h: 58, name: 'Alarm monitor', tag: 'FM', tc: '#4b3a12', role: ['counters → alarm type'], go: '#/catalogue' },
+  mon:  { x: 92,  y: 186, w: 150, h: 58, name: 'Incident classifier', tag: 'PM', tc: '#4b3a12', role: ['counters → alarm type'], go: '#/catalogue' },
   shim: { x: 300, y: 186, w: 150, h: 58, name: 'E2 shim', tag: 'KPM', tc: '#12303a', role: ['KPM push · IoT · control'], go: '#/flow' },
   mcp:  { x: 506, y: 186, w: 150, h: 58, name: 'MCP server', tag: 'tools', tc: '#2a1f45', role: ['oCUDU control tools'], go: '#/agentran' },
   cat:  { x: 196, y: 262, w: 168, h: 44, name: 'Counter catalogue', tag: 'rules', tc: '#134e4a', role: [], go: '#/catalogue' },
@@ -96,7 +96,7 @@ function tick() {
   }
   requestAnimationFrame(tick);
 }
-// steady telemetry: UE uplink through the channel to the gNB, KPMs to the shim and the monitor
+// steady telemetry: UE uplink through the channel to the gNB, KPMs to the shim and the classifier
 setInterval(() => { if (APP.st && Object.keys(APP.st.snapshot?.ues || {}).length) launch([{ src: 'ue', dst: 'itf', kind: 'tel' }, { src: 'itf', dst: 'gnb', kind: 'tel' }, { src: 'gnb', dst: 'shim', kind: 'tel' }, { src: 'shim', dst: 'mon', kind: 'tel' }]); }, 1600);
 
 // ------------------------------------------------------------------ activity list

@@ -1,7 +1,7 @@
 # Counter and alarm catalogue for the oCUDU demo cell.
 #
 # One source of truth, read in two directions:
-#   * counters -> alarm type   (classification, used by the alarm monitor on every pushed KPM report)
+#   * counters -> alarm type   (classification, used by the incident classifier on every pushed KPM report)
 #   * alarm type -> counters   (correlation, used by the NOC agent's tools and any agent via mcp_telemetry.py)
 #
 # counters.<id>.path: where the value sits in a shim KPM snapshot (GET /kpm/snapshot) ("ue." = first UE,

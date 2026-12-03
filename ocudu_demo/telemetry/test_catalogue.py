@@ -9,7 +9,7 @@ bad UL without interference, over-wide blocklist) and asserts which alarm type a
 from telemetry import catalogue as cat
 
 N = 106  # PRBs of the demo's 20 MHz / 15 kHz carrier
-# healthy-cell KPI baseline, as the alarm monitor would have learned it before the fault
+# healthy-cell KPI baseline, as the incident classifier would have learned it before the fault
 BASE = {"ul_sinr_db": 25.3, "ul_mcs": 28, "ul_bler_pct": 0.0, "rtwp_dbm": -60.5, "noise_floor_dbm": -80.6}
 
 

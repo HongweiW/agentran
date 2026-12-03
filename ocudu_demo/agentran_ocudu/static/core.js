@@ -19,7 +19,7 @@ const LANES = {
   gnb:  { name: 'oCUDU gNB', short: 'gNB', color: '#6c9bff' },
   shim: { name: 'E2 shim', short: 'E2 shim', color: '#22c3d6' },
   cat:  { name: 'Counter catalogue', short: 'Catalogue', color: '#5eead4' },
-  mon:  { name: 'Alarm monitor', short: 'Monitor', color: '#fbbf24' },
+  mon:  { name: 'Incident classifier', short: 'Classifier', color: '#fbbf24' },
   noc:  { name: 'NOC agent', short: 'NOC agent', color: '#f59e0b' },
   llm:  { name: 'Nemotron LLM', short: 'LLM', color: '#f472b6' },
   ar:   { name: 'AgentRAN', short: 'AgentRAN', color: '#c084fc' },
@@ -32,7 +32,7 @@ const NOC_TOOL_BACKEND = {
   create_trouble_ticket: 'mon',
 };
 const NOC_TOOL_VIA = {
-  mon: 'alarm monitor (classified alarm)', cat: 'counter catalogue (by alarm type) → live KPMs',
+  mon: 'incident classifier (classified alarm)', cat: 'counter catalogue (by alarm type) → live KPMs',
   shim: 'live E2 shim counters / gNB logs', ar: 'AgentRAN → oCUDU scheduler',
   noc: 'static site facts',
 };

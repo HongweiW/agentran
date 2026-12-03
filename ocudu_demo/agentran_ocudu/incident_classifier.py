@@ -1,14 +1,19 @@
-"""Fault-management side: classifies live counters into alarm types, like an OSS threshold-crossing alarm.
+"""Incident classifier: correlates live PM counters (KPMs) into a classified alarm / incident type.
+
+Not an FM alarm monitor: this module used to be called `alarm_monitor`, but it reads no fault-management alarm feed
+(the gNB raises none in this demo). Its only input is performance counters: per-PRB IoT, RTWP, UL SINR/BLER/MCS/
+throughput. It correlates them against a learned healthy baseline, decides which alarm type they add up to, and
+derives the alarm (problem code, severity, probable causes, SOP), like an OSS threshold-crossing alarm would.
 
 The shim pushes a KPM report every REPORT_PERIOD_S over a subscription (like an E2SM-KPM REPORT subscription or
-O1 PM streaming). On every report the monitor runs the catalogue's detection rules (telemetry/catalogue.yaml):
+O1 PM streaming). On every report the classifier runs the catalogue's detection rules (telemetry/catalogue.yaml):
 counters -> alarm type (problem code, probable causes, SOP), with a persistence filter before raising and a clear
 timer per type. The alarm is carrier level; locating the interfered PRBs is left to the NOC investigation. While
-the cell is healthy and unmitigated, the monitor keeps the KPI baseline the rules and the NOC tools compare against.
+the cell is healthy and unmitigated, the classifier keeps the KPI baseline the rules and the NOC tools compare against.
 
 Role in the demo
 ----------------
-This is the trigger of the agentic chain. Up to here there are only counters; the monitor turns them into a
+This is the trigger of the agentic chain. Up to here there are only counters; the classifier turns them into a
 classified alarm (e.g. RAN-003 narrowband UL interference, MAJOR, SOP ran_interference_mitigation) and, with
 auto-NOC on, opens the incident the NOC reasoning agent works. Every raise / update / clear is emitted on the
 demo_server event bus, so the dashboard and the message-flow view show the alarm lifecycle live.
@@ -41,7 +46,7 @@ SEV_RANK = {"CRITICAL": 3, "MAJOR": 2, "MINOR": 1, "WARNING": 0}  # picks the al
 CELL_TXT = "carrier 1748.2 MHz (gNB-OCUDU-01/Cell-1)"  # managed-object name used in the alarm text
 
 
-class AlarmMonitor:
+class IncidentClassifier:
     """Alarm state machine over the pushed KPM reports, one instance owned by demo_server.
 
     emit(kind, data): publishes alarm events to the dashboard event bus.
@@ -98,7 +103,7 @@ class AlarmMonitor:
                         msg = json.loads(raw)
                         if msg.get("type") == "subscription_ok":
                             self.subscription = msg
-                            print(f"[alarm-monitor] KPM subscription {msg['id']}: report every "
+                            print(f"[incident-classifier] KPM subscription {msg['id']}: report every "
                                   f"{msg['report_period_s']} s, window {msg['window_s']} s", flush=True)
                         elif msg.get("type") == "kpm_report":
                             self.reports += 1

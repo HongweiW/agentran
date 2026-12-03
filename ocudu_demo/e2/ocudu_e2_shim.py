@@ -5,7 +5,7 @@ Role in the demo
 ----------------
 This process is the single "southbound" door to the gNB. Nothing else in the demo talks to oCUDU directly:
 
-  * the alarm monitor subscribes to its KPM push (`/kpm/subscribe`) and classifies each report into alarms;
+  * the incident classifier subscribes to its KPM push (`/kpm/subscribe`) and classifies each report into alarms;
   * the NOC agent's live tools and the AgentRAN agent read snapshots / per-PRB history from its REST API;
   * the AgentRAN agent's MCP server (mcp_ocudu.py) sends the PRB blocklist through `/control/prb_blocklist`;
   * the dashboard draws its charts and waterfall from `/kpm/history`.
@@ -227,7 +227,7 @@ class State:
 
         This is the core evidence for the whole interference story:
           * per-PRB N+I (linear average over the window) and IoT against the learned baseline;
-          * `elevated_prb_ranges`: contiguous [start, stop) PRB runs with IoT > threshold_db. The alarm monitor
+          * `elevated_prb_ranges`: contiguous [start, stop) PRB runs with IoT > threshold_db. The incident classifier
             raises on them, the NOC agent localises with them and AgentRAN turns them into the blocklist;
           * carrier-level indicators an OSS alarm would use: RTWP, noise floor, mean IoT;
           * the PUSCH usage map and `ue_on_interfered_pct`: how much of the UE's traffic sits on the interfered
@@ -504,7 +504,7 @@ async def health():
 
 def make_snapshot(window: float, threshold_db: float) -> dict:
     """One KPM snapshot = cell health + per-UE KPIs + per-PRB interference summary over the same window.
-    This dict is the common data contract read by the alarm monitor, the NOC tools and the AgentRAN agent."""
+    This dict is the common data contract read by the incident classifier, the NOC tools and the AgentRAN agent."""
     return {
         "ts": time.time(),
         "window_s": window,

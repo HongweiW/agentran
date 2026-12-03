@@ -16,7 +16,7 @@ function catRender() {
   pl.querySelector('.v').textContent = sub.sub ? `report #${sub.reports} · every ${sub.sub.report_period_s} s` : 'no subscription';
 
   // ---------------- left: live classification
-  let l = `<h2>Classification</h2><div class="note" style="margin:2px 0 8px">Alarm monitor: every pushed KPM report (window ${sub.sub?.window_s ?? 8} s) is checked against each alarm type's detection rule. Live values from the latest report.</div>`;
+  let l = `<h2>Classification</h2><div class="note" style="margin:2px 0 8px">Incident classifier: every pushed KPM report (window ${sub.sub?.window_s ?? 8} s) is checked against each alarm type's detection rule. Live values from the latest report.</div>`;
   l += `<div class="sec"><div class="st">Features of the latest report</div><table class="kv">${['max_interfered_range_prbs', 'carrier_iot_db', 'elevated_3db_fraction', 'rtwp_rise_db', 'ul_bler_pct', 'ul_sinr_drop_db', 'service_impact', 'ul_blocked_prbs', 'baseline_learned']
     .map(k => `<tr><td class="mono">${k}</td><td class="mono">${typeof f[k] === 'number' ? +f[k].toFixed(2) : esc(String(f[k] ?? '—'))}</td></tr>`).join('')}</table></div>`;
   catTypes().forEach(([id, a]) => {
