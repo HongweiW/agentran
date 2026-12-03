@@ -660,7 +660,7 @@ def main():
     ap.add_argument("--udp", default="127.0.0.1:55555")
     ap.add_argument("--cal-dbm", type=float, default=-60.0,
                     help="offset added to the tap's dB values to express N+I in dBm per PRB")
-    ap.add_argument("--baseline-file", default=os.path.expanduser("~/agentran_demo/state/prb_baseline.json"))
+    ap.add_argument("--baseline-file", default=os.path.join(os.environ.get("DEMO_STATE", os.path.expanduser("~/agentran_demo/state")), "prb_baseline.json"))
     ap.add_argument("--spur-prbs", default=DEFAULT_SPUR_PRBS,
                     help="srsUE static-spur PRBs whose IoT is capped by their neighbours (spur_guard); '' for none")
     ap.add_argument("--host", default="127.0.0.1")

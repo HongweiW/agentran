@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Nemotron-3-Nano-30B-A3B-FP8 in vLLM (OpenAI API on :8000, served name "nemotron"), launched the same way as
-# ~/MWC27/ochestrator/scripts/llm.sh: same container name (edge_llm), image and flags, so both demos share one
-# server. Loads in a few minutes. Unlike the NOC recipe's serve_nemotron_vllm.sh it does NOT set
-# VLLM_USE_FLASHINFER_MOE_FP8=1, which made vLLM JIT-compile FlashInfer MoE kernels for ~30 min on this GPU.
+# Nemotron-3-Nano-30B-A3B-FP8 in vLLM (OpenAI API on :8000, served name "nemotron"), in a container named
+# edge_llm. Loads in a few minutes. Unlike the NOC recipe's serve_nemotron_vllm.sh it does NOT set
+# VLLM_USE_FLASHINFER_MOE_FP8=1, which made vLLM JIT-compile FlashInfer MoE kernels for ~30 min on a GH200 (SM90).
+# Weights: the Hugging Face cache under $LLM_HF_HOME/hub (download once, see README "Requirements").
 #   scripts/llm.sh up | down | status | logs [N] | wait [seconds]
 set -euo pipefail
+_D=$(cd "$(dirname "$0")/.." && pwd); [[ -f $_D/local.env ]] && source "$_D/local.env"   # optional site settings (git-ignored)
 NAME=edge_llm
 IMAGE=${LLM_IMAGE:-nvcr.io/nvidia/vllm:25.12.post1-py3}
 MODEL=${LLM_MODEL:-nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8}
-HF=${LLM_HF_HOME:-$HOME/LLMModelsHW/ai_models}
+HF=${LLM_HF_HOME:-$HOME/.cache/huggingface}
 PORT=${LLM_PORT:-8000}
 MEM=${LLM_GPU_MEM:-0.45}     # weights 30.5 GiB of 96 GB; 0.45 leaves ~11 GiB KV cache
 CTX=${LLM_MAX_LEN:-32768}    # a full NOC session is ~15k prompt tokens + 8k output

@@ -8,9 +8,15 @@
 set -euo pipefail
 
 DEMO_DIR=$(cd "$(dirname "$0")/.." && pwd)
-OCUDU_DIR=${OCUDU_DIR:-$HOME/agentran_demo/ocudu}
+[[ -f $DEMO_DIR/local.env ]] && source "$DEMO_DIR/local.env"   # optional site settings (git-ignored), see local.env.example
+# All locations can be overridden from the environment (see README "Requirements").
+OCUDU_DIR=${OCUDU_DIR:-$HOME/agentran_demo/ocudu}          # patched oCUDU clone, built in build/
+SRSRAN_BUILD=${SRSRAN_BUILD:-$HOME/srsRAN_4G/build}         # srsRAN_4G build (srsUE), bind-mounted into the UE container
 LOGS=${DEMO_LOGS:-$HOME/agentran_demo/logs}
+STATE=${DEMO_STATE:-$HOME/agentran_demo/state}
 PY=${PY:-$HOME/.venvs/agentran-demo/bin/python}
+mkdir -p "$LOGS" "$STATE/ue_home"
+export OCUDU_DIR SRSRAN_BUILD DEMO_LOGS=$LOGS DEMO_STATE=$STATE   # read by docker/docker-compose.yml
 UL_RATE=${UL_RATE:-30M}         # iperf3 UL target rate (~60% of the PRBs when clean, PRB-limited when jammed)
 RUN=$LOGS/run; mkdir -p "$RUN"
 COMPOSE=(docker compose -f "$DEMO_DIR/docker/docker-compose.yml")
@@ -55,7 +61,7 @@ case ${1:-} in
     echo "[1/5] 5G core"
     "${COMPOSE[@]}" up -d 5gc traffic-sink
     echo "[2/5] gNB (oCUDU, $OCUDU_DIR)"
-    start_bg gnb stdbuf -oL -eL "$OCUDU_DIR/build/apps/gnb/gnb" -c "$DEMO_DIR/configs/gnb_zmq_fdd_n3_20mhz.yml"
+    start_bg gnb stdbuf -oL -eL "$OCUDU_DIR/build/apps/gnb/gnb" -c "$DEMO_DIR/configs/gnb_zmq_fdd_n3_20mhz.yml" log --filename "$LOGS/gnb.log"
     sleep 4
     echo "[3/5] UL interferer broker"
     start_bg interferer "$PY" "$DEMO_DIR/interference/zmq_interferer.py"

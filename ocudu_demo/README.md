@@ -5,7 +5,7 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 1. A **real 5G SA stack** (oCUDU gNB, srsUE, Open5GS) runs over ZMQ, with a UL channel emulator in between that can inject narrowband interference on any PRB range.
 2. **Standard-style counters** come out of the gNB: per-UE UL SINR/MCS/BLER/throughput (oCUDU JSON metrics), plus a new per-PRB UL noise-plus-interference counter (interference over thermal, IoT) from a PHY-tap plugin.
 3. A **fault-management monitor** raises an RTWP / UL-interference alarm at carrier level, as an OSS threshold alarm would. The shim pushes it a KPM report every second over a subscription (websocket `/kpm/subscribe`, in the style of an E2SM-KPM REPORT subscription), and the monitor checks the thresholds on each report.
-4. The **NOC reasoning agent** from NeMo-Skills (`recipes/noc-reasoning-agent`) works the incident. It uses the recipe's prompt, its 17 tool schemas and its `ran_interference_mitigation` SOP, running on your local **Nemotron-3-Nano vLLM**. Its tools are answered from the **live network** instead of replayed work logs. It localises the interference to PRBs and decides to blank them.
+4. The **NOC reasoning agent** from NeMo-Skills (`recipes/noc-reasoning-agent`) works the incident. It uses the recipe's prompt, its 17 tool schemas and its `ran_interference_mitigation` SOP, running on a local **Nemotron-3-Nano** served by vLLM. Its tools are answered from the **live network** instead of replayed work logs. It localises the interference to PRBs and decides to blank them.
 5. Its `apply_configuration` hands the intent to the **AgentRAN PRB interference agent** (BaseAgent/SharedState, MCP tools, Nemotron). That agent picks the UL PRB blocklist under guardrails and pushes it to the **oCUDU scheduler** at runtime (`prb_blocklist_set`). It then verifies the KPIs and keeps supervising in closed loop. When the interferer goes away, it releases the PRBs.
 
 ```
@@ -24,7 +24,7 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 
 | Path | What |
 | --- | --- |
-| `~/agentran_demo/ocudu` | Fresh clone of `gitlab.com/ocudu/ocudu` (commit `ea1f0fe`) with the demo changes, built in `build/`. Your `~/ocudu202604` and `~/ocudu202608` trees are not touched. |
+| `$OCUDU_DIR` (default `~/agentran_demo/ocudu`) | Not in this repo: a clone of `gitlab.com/ocudu/ocudu` at commit `ea1f0fe` with `ocudu_patches/` applied, built in `build/` (see [Requirements](#requirements)) |
 | `ocudu_patches/0001-…patch` | The oCUDU changes as a patch (apply on `ea1f0fe`) |
 | `configs/` | gNB (ZMQ FDD n3 20 MHz), srsUE, Open5GS env and a trimmed `open5gs-5gc.yml` |
 | `docker/` | Compose project `agentran-ocudu`: core (`agentran_5gc`, net `agentran_ran` 10.63.1.0/24), iperf3 sink, srsUE runtime container |
@@ -42,12 +42,14 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 | `agentran_ocudu/random_jammer.py` | Random jammer: changes the jammer by itself every 60-150 s (narrowband, pulsed, wideband, off) so the whole chain runs unattended |
 | `agentran_ocudu/demo_server.py`, `static/` | Orchestrator + dashboard (:7870): overview, NOC-agent page, AgentRAN page, message flow |
 | `scripts/ran.sh`, `scripts/demo.sh` | Start/stop the RAN, and the whole demo |
-| `scripts/llm.sh` | Start/stop Nemotron in vLLM (`up/down/status/logs/wait`), launched as in the MWC27 orchestrator (container `edge_llm`); ready in about 75 s |
+| `scripts/llm.sh` | Start/stop Nemotron in vLLM (`up/down/status/logs/wait`), container `edge_llm`; ready in about 75 s once the weights are cached |
+| `agentran_ocudu/recipe_core.py` | Reads the NOC recipe's prompt, tool schemas and SOPs from `NOC_RECIPE_DIR`, plus the tool-call and close-code parsers |
+| `requirements.txt`, `local.env.example` | Python packages for the host processes; per-site paths (copy to the git-ignored `local.env`) |
 | `scripts/scenario_ul_interference.py` | Scripted, unattended run of the scenario |
 | `docs/agentran-interference-loop.html` | Interactive explainer: components, the per-PRB interference counter, the PRB blocklist and a message-by-message replay of a verified run (open in a browser) |
 | `docs/agentran-demo-code-map.html` | Code map for maintainers: what is new or reused (oCUDU, AgentRAN, NOC recipe), processes, main functions with line numbers, call paths, decision logic, data contracts and how to extend each part |
 
-### oCUDU changes (fresh clone only)
+### oCUDU changes (`ocudu_patches/`)
 
 * `include/ocudu/scheduler/sched_prb_blocklist.h`: a lock-free, per-cell UL/DL PRB blocklist (atomics).
 * `lib/scheduler/ue_scheduling/intra_slice_scheduler.cpp`: blocked PRBs are marked as used when the UE PDSCH/PUSCH grants are built. Common channels (SSB, SIB, RAR, Msg3, PUCCH, fallback) are unaffected.
@@ -203,15 +205,79 @@ NOC calls:  apply_configuration(element_id="gNB-OCUDU-01", config_type="interfer
 AgentRAN:   UL PRB blocklist set to [[20, 34]]   (power and MCS settings reported as NOT applied)
 ```
 
-## Running it
+## Requirements
 
-Prerequisites (already set up on this machine): the oCUDU build above, `~/srsRAN_4G/build` (srsUE), Docker, the venv `~/.venvs/agentran-demo`, and the Nemotron model under `~/LLMModelsHW/ai_models/hub`. No sudo is needed: srsUE runs in a privileged container.
+The demo runs on **one Linux host**. It is not a pure-Python package: it drives a patched gNB, srsUE, a 5G core in Docker and a local LLM. Plan for half a day to set it up the first time.
+
+### Hardware
+
+| Item | Needed | Tested with |
+|---|---|---|
+| CPU | 16+ cores (gNB, srsUE and the ZMQ broker each keep a core busy) | 72-core Arm (Grace), aarch64 |
+| RAM | 64 GB+ | 480 GB |
+| GPU (for the LLM) | NVIDIA GPU with FP8 support and about 40 GB free for vLLM (H100, GH200, L40S 48 GB). Weights are 30.5 GiB, plus KV cache | GH200 96 GB, `LLM_GPU_MEM=0.45` |
+| Disk | about 60 GB (oCUDU + srsRAN builds, Docker images, model weights) | |
+| Radio | None: everything runs over ZMQ | |
+
+No LLM GPU? Point `VLLM_URL` / `VLLM_MODEL` at any OpenAI-compatible server that serves Nemotron-3-Nano with tool calling, and skip `scripts/llm.sh`. Other models work in principle, but prompts and parsers are tuned for Nemotron (`qwen3_coder` tool-call parser, `nano_v3` reasoning parser).
+
+### Software
+
+| Component | Version / note |
+|---|---|
+| OS | **Ubuntu 22.04** (x86_64 or aarch64). The srsUE container is `ubuntu:22.04` and runs the srsUE binary built on the host, so the host's library versions must match. |
+| Docker | Engine 24+ with Compose v2 (tested 28.4 / v2.39). Your user must be in the `docker` group. Privileged containers must be allowed (srsUE needs a network namespace and a TUN device; this is why no `sudo` is needed). |
+| NVIDIA Container Toolkit | For `docker run --gpus all` (vLLM) |
+| Python | 3.10+, in a venv with `requirements.txt` (default path `~/.venvs/agentran-demo`, or set `PY`) |
+| oCUDU gNB | `https://gitlab.com/ocudu/ocudu`, commit **`ea1f0fe`**, plus `ocudu_patches/0001-…patch`. Build with ZeroMQ and plugins enabled. Its own build dependencies apply (cmake, gcc, FFTW, mbedTLS, yaml-cpp, libzmq, …; see oCUDU's README) |
+| srsUE | `https://github.com/srsran/srsRAN_4G`, tag `release_25_10`, built with ZeroMQ (`libzmq3-dev` installed before `cmake`) |
+| Open5GS | Built by Compose from oCUDU's `docker/open5gs` (v2.7.6); nothing to install |
+| NOC recipe | `https://github.com/NVIDIA/NeMo-Skills`, `recipes/noc-reasoning-agent`. Only `prompts/prompt_incident.yaml` and `scripts/utils/reasoning_processes.py` are read; nothing is modified |
+| LLM weights | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8` from Hugging Face, in a HF cache directory (`LLM_HF_HOME`, default `~/.cache/huggingface`). vLLM image `nvcr.io/nvidia/vllm:25.12.post1-py3` (an NGC login may be needed) |
+| AgentRAN | The parent directory of this one (`agents/base_agent.py`, `shared/state.py`); clone the whole repo |
+
+Free ports on the host: 7870 (dashboard), 8000 (vLLM), 8101 (gNB remote control), 8180 (shim), 8190 (interferer), 4000/4001/4101 (ZMQ), 55555/udp (PHY tap). Docker network `10.63.1.0/24` must not collide with an existing one.
+
+### First-time set-up
 
 ```bash
-cd ~/agentran/ocudu_demo
-scripts/demo.sh start          # vLLM via scripts/llm.sh (if down, ~75 s), core, gNB, interferer, srsUE + UL iperf3, shim, dashboard
+# 1. This repo
+git clone <this repo> agentran && cd agentran/ocudu_demo
+python3 -m venv ~/.venvs/agentran-demo && ~/.venvs/agentran-demo/bin/pip install -r requirements.txt
+
+# 2. Patched oCUDU gNB (default location ~/agentran_demo/ocudu, or set OCUDU_DIR)
+git clone https://gitlab.com/ocudu/ocudu ~/agentran_demo/ocudu
+cd ~/agentran_demo/ocudu && git checkout ea1f0fe
+git apply ~/agentran/ocudu_demo/ocudu_patches/0001-agentran-prb-blocklist-and-interference-tap.patch
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_ZEROMQ=ON -DENABLE_PLUGINS=ON && cmake --build build -j"$(nproc)"
+
+# 3. srsUE (default ~/srsRAN_4G/build, or set SRSRAN_BUILD)
+git clone -b release_25_10 https://github.com/srsran/srsRAN_4G ~/srsRAN_4G
+cmake -S ~/srsRAN_4G -B ~/srsRAN_4G/build && cmake --build ~/srsRAN_4G/build -j"$(nproc)"
+
+# 4. NOC recipe (read-only; default ~/NeMo-Skills, or set NOC_RECIPE_DIR)
+git clone https://github.com/NVIDIA/NeMo-Skills ~/NeMo-Skills
+
+# 5. Model weights into the HF cache (or set LLM_HF_HOME to an existing cache)
+huggingface-cli download nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8
+
+# 6. Paths that differ from the defaults
+cp local.env.example local.env && $EDITOR local.env
+```
+
+`scripts/demo.sh`, `ran.sh` and `llm.sh` source `local.env` if it exists. Every location (`OCUDU_DIR`, `SRSRAN_BUILD`, `NOC_RECIPE_DIR`, `PY`, `LLM_HF_HOME`, `DEMO_LOGS`, `DEMO_STATE`) has a default under `$HOME`; logs and state go to `~/agentran_demo/{logs,state}`.
+
+Checks that need no RAN or GPU: `python -m telemetry.test_catalogue` and `python -m e2.test_spur_guard`.
+
+## Running it
+
+```bash
+cd agentran/ocudu_demo
+scripts/demo.sh start          # vLLM via scripts/llm.sh (if down), core, gNB, interferer, srsUE + UL iperf3, shim, dashboard
 # browser: http://127.0.0.1:7870   (remote: ssh -L 7870:localhost:7870 <user>@<server>)
 ```
+
+The first start is slow: Docker builds the Open5GS and UE images, vLLM loads the model (a few minutes), and srsUE spends several minutes planning FFTs (cached afterwards). Then capture the baseline as described in the scenario below.
 
 ### The dashboard
 
@@ -238,7 +304,7 @@ Click an agent in the architecture view to open its page:
 
 ### The scenario
 
-1. With the jammer **off**, wait about 30 s and press **Capture baseline**. It learns each PRB's 90th-percentile N+I over the last 30 s, and any PRB more than 10 dB above the carrier median is added to the UE spur PRBs (see the notes). You only need to do this once; it is stored in `~/agentran_demo/state/prb_baseline.json`. Recapture it if you change gNB or UE settings, or the UL load.
+1. With the jammer **off**, wait about 30 s and press **Capture baseline**. It learns each PRB's 90th-percentile N+I over the last 30 s, and any PRB more than 10 dB above the carrier median is added to the UE spur PRBs (see the notes). You only need to do this once; it is stored in `$DEMO_STATE/prb_baseline.json`. Recapture it if you change gNB or UE settings, or the UL load.
 2. Press **Jammer ON** (default PRB 20-35, INR 25 dB). The scheduler is not interference-aware, so the UE's transport blocks keep spanning PRBs 20-35. As a result, UL SINR drops from 25 to 14 dB, MCS from 28 to 13, BLER rises to about 40%, and UL throughput falls from about 62 to 16 Mbps. After a 6 s persistence filter the alarm is raised.
 3. Press **Run NOC agent**, or tick *auto-run on alarm*. It works through the SOP and calls `apply_configuration`, which hands the job to AgentRAN.
 4. AgentRAN blocks PRBs 20-35. The UE is now scheduled on PRBs 36-105 (UL PUSCH must be contiguous, so PRBs 0-19 stay unused too), and the KPIs recover to MCS 28, BLER 0% and about 56 Mbps. The jammer is still there, so the alarm drops to MINOR.
@@ -277,6 +343,6 @@ Ports: vLLM 8000, gNB remote control 8101, shim 8180, interferer 8190, dashboard
   The cost: under a spur the jammer itself can't be measured. A jammer whose edge is on a spur PRB is localised up to 2 PRBs short (PRB 70-76 is seen as 72-76), which AgentRAN's optional 1-2 guard PRBs cover. The ±2 PRB guard of the DM-RS measurement absorbs the in-band emission.
 * **Interference threshold.** A PRB counts as interfered when its IoT is above 12 dB. That threshold is used in the alarm monitor, in AgentRAN and in the NOC tools. With the DM-RS-based measurement, PRBs outside the jammer stay within a few dB, and the edge PRB next to the jammer reaches about +8 dB. The jammer itself is at about +25 dB. The old ~10 dB "secondary rise" near PRB 40-46 turned out to be UE emission next to its allocation, and it is gone with the new measurement.
 * **ZMQ runs slower than real time** (about 0.35×), so "seconds" in the KPIs are wall-clock seconds, not air-interface time.
-* **LLM start-up.** `scripts/llm.sh` uses the same launch as `~/MWC27/ochestrator/scripts/llm.sh`: the same container name `edge_llm`, so the two demos share one server; 45 % of GPU memory; 32k context; prefix caching. It does not use the recipe's `serve_nemotron_vllm.sh`. That script sets `VLLM_USE_FLASHINFER_MOE_FP8=1`, which on this GPU (SM90, no TRT-LLM MoE backend) spends about 30 minutes JIT-compiling FlashInfer MoE kernels before the server starts.
-* **First srsUE start in a fresh state directory is slow** (several minutes of FFTW planning). The wisdom is cached in `~/agentran_demo/state/ue_home`.
-* **Open5GS config is trimmed.** The fresh clone's `open5gs-5gc.yml` advertises extra TACs and S-NSSAIs, and srsUE (srsRAN_4G) cannot unpack the resulting Registration Accept. `configs/open5gs-5gc.yml` is trimmed to TAC 7 / SST 1, which matches your older working setup. The DNN is `internet`.
+* **LLM start-up.** `scripts/llm.sh` starts vLLM in a container named `edge_llm` with 45 % of GPU memory (`LLM_GPU_MEM`), 32k context and prefix caching. If something else already serves port 8000 it leaves it alone. It does not use the recipe's `serve_nemotron_vllm.sh`: that script sets `VLLM_USE_FLASHINFER_MOE_FP8=1`, which on an SM90 GPU (no TRT-LLM MoE backend) spends about 30 minutes JIT-compiling FlashInfer MoE kernels before the server starts.
+* **First srsUE start in a fresh state directory is slow** (several minutes of FFTW planning). The wisdom is cached in `$DEMO_STATE/ue_home` and saved only when srsUE exits cleanly.
+* **Open5GS config is trimmed.** The fresh clone's `open5gs-5gc.yml` advertises extra TACs and S-NSSAIs, and srsUE (srsRAN_4G) cannot unpack the resulting Registration Accept. `configs/open5gs-5gc.yml` is trimmed to TAC 7 / SST 1. The DNN is `internet`.

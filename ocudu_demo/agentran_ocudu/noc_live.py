@@ -28,7 +28,6 @@ the LLM). The strings the t_* methods return are what the LLM reads as tool resu
 """
 
 import asyncio
-import importlib.util
 import json
 import os
 import re
@@ -40,13 +39,13 @@ import sys
 import httpx
 
 from . import llm
+from . import recipe_core as core
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from telemetry import catalogue  # noqa: E402
 
-# Read-only location of the NeMo-Skills recipe (prompt, tool schemas, SOPs, parsing helpers).
-RECIPE = Path(os.environ.get("NOC_RECIPE_DIR",
-                             Path.home() / "Nemo/NemoSkills/recipes/noc-reasoning-agent")).expanduser()
+# Read-only location of the NeMo-Skills recipe (prompt, tool schemas, SOPs): NOC_RECIPE_DIR, see recipe_core.py.
+RECIPE = core.RECIPE
 SHIM = os.environ.get("OCUDU_SHIM_URL", "http://127.0.0.1:8180")
 STATE_DIR = Path(os.environ.get("DEMO_STATE", Path.home() / "agentran_demo/state"))
 
@@ -60,16 +59,7 @@ CELL_DESC = "PCI 1, NR band n3 FDD, DL 1843.2 MHz / UL 1748.2 MHz, 20 MHz (106 P
 FAULT_CATEGORY = os.environ.get("NOC_FAULT_CATEGORY", "ran_interference_mitigation")
 
 
-def _load_recipe_core():
-    """Import the recipe's scripts/explore_core.py by path (the recipe is not an installed package).
-    It provides the prompt/tool loader, the SOP texts and the tool-call / close-code parsers."""
-    spec = importlib.util.spec_from_file_location("noc_explore_core", RECIPE / "scripts/explore_core.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-core = _load_recipe_core()  # loaded once at import; fails early if NOC_RECIPE_DIR is wrong
+core.check_recipe()  # fails early, with a clear message, if NOC_RECIPE_DIR is wrong
 
 
 def capability_text(caps: dict) -> str:

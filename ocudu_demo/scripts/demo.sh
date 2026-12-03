@@ -6,11 +6,13 @@
 set -euo pipefail
 
 DEMO_DIR=$(cd "$(dirname "$0")/.." && pwd)
+[[ -f $DEMO_DIR/local.env ]] && source "$DEMO_DIR/local.env"   # optional site settings (git-ignored), see local.env.example
 LOGS=${DEMO_LOGS:-$HOME/agentran_demo/logs}
 PY=${PY:-$HOME/.venvs/agentran-demo/bin/python}
-RECIPE=${NOC_RECIPE_DIR:-$HOME/Nemo/NemoSkills/recipes/noc-reasoning-agent}
-RUN=$LOGS/run; mkdir -p "$RUN"
-export DEMO_LOGS=$LOGS NOC_RECIPE_DIR=$RECIPE PYTHONUNBUFFERED=1
+STATE=${DEMO_STATE:-$HOME/agentran_demo/state}
+RECIPE=${NOC_RECIPE_DIR:-$HOME/NeMo-Skills/recipes/noc-reasoning-agent}   # NVIDIA NeMo-Skills, used read-only
+RUN=$LOGS/run; mkdir -p "$RUN" "$STATE"
+export DEMO_LOGS=$LOGS DEMO_STATE=$STATE NOC_RECIPE_DIR=$RECIPE PYTHONUNBUFFERED=1
 
 start_bg() {
   local name=$1; shift
@@ -25,13 +27,13 @@ wait_http() { for _ in $(seq "${2:-60}"); do curl -sf "$1" >/dev/null && return 
 
 case ${1:-} in
   start)
-    echo "[vLLM]"; "$DEMO_DIR/scripts/llm.sh" up   # MWC27-style launch, ready in a few minutes
+    echo "[vLLM]"; "$DEMO_DIR/scripts/llm.sh" up   # ready in a few minutes
     "$DEMO_DIR/scripts/ran.sh" start
     echo "[E2 shim]"; start_bg shim "$PY" "$DEMO_DIR/e2/ocudu_e2_shim.py"
     wait_http localhost:8180/health 30 || echo "  shim not answering yet"
     echo "[demo server]"; start_bg demo "$PY" "$DEMO_DIR/agentran_ocudu/demo_server.py"
     wait_http localhost:7870/ 30 && echo "Dashboard: http://127.0.0.1:7870  (remote: ssh -L 7870:localhost:7870 <user>@<host>)"
-    if [[ ! -f $HOME/agentran_demo/state/prb_baseline.json ]]; then
+    if [[ ! -f $STATE/prb_baseline.json ]]; then
       echo "No PRB baseline yet: keep the interferer off ~20 s, then press 'Capture clean baseline' in the dashboard."
     fi
     ;;

@@ -1,0 +1,13 @@
+# Python packages for the AgentRAN x oCUDU x NOC demo (host processes: shim, interferer, agents, dashboard).
+# Tested with Python 3.10+ and the versions noted; fastmcp must be >= 4 (single MCP worker task, see README).
+fastapi>=0.115          # tested 0.162.5
+uvicorn>=0.30           # tested 0.54.0
+websockets>=12          # tested 16.1.1
+httpx>=0.27             # tested 0.29.0
+openai>=1.40            # tested 3.60.0 (OpenAI-compatible client for vLLM)
+fastmcp>=4.0            # tested 4.1.8
+mcp>=1.0                # tested 2.3.0
+pydantic>=2
+numpy>=1.26             # tested 2.2.6
+pyzmq>=25               # tested 27.3.0
+PyYAML>=6

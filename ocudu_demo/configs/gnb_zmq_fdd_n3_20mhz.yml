@@ -72,7 +72,7 @@ metrics:
     enable_sched: true
 
 log:
-  filename: /home/coepeai/agentran_demo/logs/gnb.log
+  filename: /tmp/gnb.log   # overridden by scripts/ran.sh: log --filename $DEMO_LOGS/gnb.log
   all_level: warning
 
 pcap:
