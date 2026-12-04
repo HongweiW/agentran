@@ -11,3 +11,6 @@ deploy/k8s/overlays/*/secret-patch.yaml
 
 # ocudu_demo: per-site settings
 ocudu_demo/local.env
+
+# VS Code Local History extension
+.history/
