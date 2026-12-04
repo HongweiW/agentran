@@ -48,6 +48,10 @@ services:
       OAI_DIR: ${OAI_DIR:-${HOME}/openairinterface5g}
       UE_SSB: ${UE_SSB:-72}
       UE_DL_HZ: ${UE_DL_HZ:-2600010000}
+      UE_LOG_FILTER: ${UE_LOG_FILTER:-1}   # 0 = raw OAI output (see ue_entrypoint.sh)
+    logging:                  # cap `docker logs` (filtered output is ~2 lines/s, raw ~280 lines/s)
+      driver: json-file
+      options: {max-size: "50m", max-file: "3"}
     volumes:
       # OAI tree with nr-uesoftmodem + liboai_zmqdevif.so built (read-only: the UE never writes into it)
       - ${OAI_DIR:-${HOME}/openairinterface5g}:${OAI_DIR:-${HOME}/openairinterface5g}:ro

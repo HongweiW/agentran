@@ -356,4 +356,8 @@ Ports: vLLM 8000, gNB remote control 8101, shim 8180, interferer 8190, dashboard
   * *Restart the chain as a whole.* The ZMQ lockstep cannot recover if only the UE restarts: `scripts/ran.sh stop && scripts/ran.sh start`.
   * *TCP only.* UDP iperf3 fails in its control handshake over this link; the demo's load is TCP.
   * The OAI UE logs `Need to implement delta_TC for band 41` on every PUSCH; it is harmless (delta_TC is taken as 0).
+    `docker/ue_entrypoint.sh` filters it (and the per-slot `TRS estimated CFO` lines) out and keeps one CSI
+    SINR/CQI line per second, so `docker logs agentran_ue` drops from ~280 to ~2 lines/s while keeping the MAC stats
+    (HARQ rounds, code rate, RBs), RRC/NAS and all warnings. `UE_LOG_FILTER=0` shows the raw output; the container
+    log is capped at 3 x 50 MB.
 * **Open5GS config is trimmed.** The fresh clone's `open5gs-5gc.yml` advertises extra TACs and S-NSSAIs, and the earlier srsUE could not unpack the resulting Registration Accept. `configs/open5gs-5gc.yml` is trimmed to TAC 7 / SST 1. The DNN is `internet`.
