@@ -167,8 +167,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2
     <div class="scroll" style="margin-top:8px"><table>
       <thead><tr><th>From → to</th><th>What</th><th>How</th></tr></thead>
       <tbody>
-        <tr><td>srsUE → interferer → gNB</td><td>UL IQ samples, plus noise and jammer</td><td>ZMQ REQ/REP, 4001 → 4101, strict lockstep</td></tr>
-        <tr><td>gNB → srsUE</td><td>DL IQ samples</td><td>ZMQ 4000</td></tr>
+        <tr><td>OAI UE → interferer → gNB</td><td>UL IQ samples, plus noise and jammer</td><td>ZMQ REQ/REP, 4001 → 4101, strict lockstep</td></tr>
+        <tr><td>gNB → OAI UE</td><td>DL IQ samples</td><td>ZMQ 4000</td></tr>
         <tr><td>gNB → E2 shim</td><td>per-UE metrics (SINR, MCS, BLER, rate)</td><td>JSON over websocket :8101</td></tr>
         <tr><td>gNB tap → E2 shim</td><td>per-PRB N+I, RSSI, PUSCH usage, every 500 ms</td><td>JSON over UDP :55555</td></tr>
         <tr><td>E2 shim → classifier</td><td>KPM report (snapshot + current blocklist), pushed every 1 s</td><td>websocket subscription <code>/kpm/subscribe</code> on :8180, set up once like an E2SM-KPM REPORT subscription</td></tr>
@@ -219,7 +219,7 @@ one SINR from the mean Shannon rate:
       <span><span class="sw" style="background:var(--ok)"></span>UE PUSCH allocation</span>
       <span><span class="sw" style="background:var(--noc)"></span>UE on an interfered PRB</span>
     </div>
-    <div class="cap">The detection, guardrail and share-on-interfered code is ported from <code>ocudu_e2_shim.prb_summary</code> and <code>interference_agent._guardrails</code>: threshold 12 dB, blocklist capped at int(0.4 × 106) = 42 PRBs. Here the blocklist proposal is simply the detected ranges, which is what Nemotron proposed in the verified run. The real proposal comes from the LLM. Demand is 102 PRBs per slot (measured average at 30 Mbps); the UE gets the largest free contiguous segment (drawn mid-segment). IoT is an idealised flat jammer: the real tap also shows about +8 dB on the edge PRB next to the jammer and spurs from srsUE, which the per-PRB baseline and the spur guard absorb. The two SINR values are bounds, not a model of the gNB's estimator.</div>
+    <div class="cap">The detection, guardrail and share-on-interfered code is ported from <code>ocudu_e2_shim.prb_summary</code> and <code>interference_agent._guardrails</code>: threshold 12 dB, blocklist capped at int(0.4 × 106) = 42 PRBs. Here the blocklist proposal is simply the detected ranges, which is what Nemotron proposed in the verified run. The real proposal comes from the LLM. Demand is 102 PRBs per slot (measured average at 30 Mbps); the UE gets the largest free contiguous segment (drawn mid-segment). IoT is an idealised flat jammer: the real tap also shows about +8 dB on the edge PRB next to the jammer and the UE's own spurs (OAI: DC leakage at PRB 53), which the per-PRB baseline and the spur guard absorb. The two SINR values are bounds, not a model of the gNB's estimator.</div>
   </div>
 </section>
 
@@ -239,7 +239,7 @@ PRB carrying PUSCH:
 shim, per PRB, over a window of reports:
   IoT_k = 10·log10( mean_t NI_k(t) ) − baseline_k   (dB)
 "interfered" PRB:  IoT_k > 12 dB</div>
-    <p>The baseline is learned per PRB with the jammer off (<b>Capture baseline</b>). That matters because srsUE has fixed spurs near PRBs 3, 5 and 69–71. Against a single cell-wide floor they would look like interference.</p>
+    <p>The baseline is learned per PRB with the jammer off (<b>Capture baseline</b>). That matters because a UE has fixed spurs: the OAI UE leaks its DC at the carrier centre (PRB 53), and the earlier srsUE had spurs near PRBs 3, 5 and 69–71. Against a single cell-wide floor they would look like interference.</p>
     <p>The spurs only appear while the UE leaves part of the carrier empty, and vanish when it fills the carrier. A baseline captured at full load once missed them, and they came back as +25–29 dB "interference" (a false RAN-003, and AgentRAN blocked PRB 5 and 69–71). So the baseline is now each PRB's 90th percentile over 30 s, and the shim's <code>spur_guard</code> caps a spur PRB's IoT at the lower of its nearest non-spur neighbours: a lone spur reads about 0 dB, and a jammer covering it keeps the jammer level.</p>
   </div>
   <div class="bench">
@@ -421,15 +421,15 @@ const C = { radio: 'var(--radio)', meas: 'var(--meas)', alarm: 'var(--alarm)', n
 
 /* ================================================================ 1. architecture map */
 const NODES = {
-  ue:   { x: 30,  y: 50,  name: 'srsUE', sub: 'UE · container agentran_ue', col: 'radio',
-    file: 'configs/ue_zmq.conf · docker/Dockerfile.ue',
-    what: 'A real 5G SA UE (srsRAN_4G srsUE) with a ZMQ radio. It attaches through Open5GS (in the same Docker network) and sends iperf3 uplink traffic at 30 Mbps, so it is PRB-limited once the jammer lowers its MCS.',
+  ue:   { x: 30,  y: 50,  name: 'OAI UE', sub: 'UE · container agentran_ue', col: 'radio',
+    file: 'configs/oai_ue.conf · docker/ue_entrypoint.sh',
+    what: 'A real 5G SA UE (OAI nr-uesoftmodem) with a ZMQ radio, on a TDD band n41 20 MHz cell. It attaches through Open5GS and sends TCP iperf3 uplink traffic (5 Mbps wall clock, about half the cell UL capacity), so it is PRB-limited once the jammer lowers its MCS.',
     io: ['UL IQ samples → interferer (ZMQ :4001)', 'DL IQ samples ← gNB (ZMQ :4000)'] },
   itf:  { x: 250, y: 50,  name: 'UL channel emulator', sub: 'interferer · REST :8190', col: 'alarm',
     file: 'interference/zmq_interferer.py',
     what: 'A ZMQ broker in the UL path. For every gNB request it fetches one burst from the UE, adds a thermal noise floor and, when enabled, band-limited complex Gaussian noise on a PRB range at a set INR per RE. It keeps strict lockstep, otherwise PRACH stops being detected.',
     io: ['← UE burst, → gNB burst + noise + jammer (ZMQ :4101)', '← POST /interference {enabled, prb_start, prb_stop, inr_db}'] },
-  gnb:  { x: 470, y: 50,  name: 'oCUDU gNB', sub: 'band n3 FDD · 106 PRB', col: 'radio',
+  gnb:  { x: 470, y: 50,  name: 'oCUDU gNB', sub: 'band n41 TDD · 106 PRB', col: 'radio',
     file: '~/agentran_demo/ocudu (ea1f0fe + ocudu_patches/0001-…patch)',
     what: 'The real gNB. The demo clone adds two things. (1) A lock-free per-cell UL/DL PRB blocklist that the UE scheduler marks as used when it builds PUSCH/PDSCH grants (intra_slice_scheduler.cpp); common channels are unaffected. (2) A PHY tap plugin that measures N+I per PRB every UL slot, including on the empty DM-RS REs inside the UE\'s allocation, and reports it with the PUSCH usage map every 500 ms.',
     io: ['→ JSON metrics over websocket :8101', '→ tap reports over UDP :55555', '← remote command prb_blocklist_set / _get (:8101)'] },

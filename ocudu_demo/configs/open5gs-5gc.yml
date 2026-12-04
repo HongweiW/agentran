@@ -1,5 +1,5 @@
 # AgentRAN demo copy of ocudu/docker/open5gs/open5gs-5gc.yml trimmed to TAC 7 / SST 1:
-# srsUE (srsRAN_4G) cannot unpack a Registration Accept that carries the extra TACs and S-NSSAIs.
+# Trimmed Open5GS config: a single TAC and S-NSSAI. Registration Accepts with the extra TACs and S-NSSAIs of the stock file broke the earlier srsUE; kept minimal for the OAI UE.
 # SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
 # SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI

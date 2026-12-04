@@ -2,7 +2,7 @@
 
 An end-to-end agentic network demo on one machine. It needs no SDR and no model training:
 
-1. A **real 5G SA stack** (oCUDU gNB, srsUE, Open5GS) runs over ZMQ, with a UL channel emulator in between that can inject narrowband interference on any PRB range.
+1. A **real 5G SA stack** (oCUDU gNB, OAI `nr-uesoftmodem` UE, Open5GS) runs over ZMQ on a TDD band n41 20 MHz cell, with a UL channel emulator in between that can inject narrowband interference on any PRB range.
 2. **Standard-style counters** come out of the gNB: per-UE UL SINR/MCS/BLER/throughput (oCUDU JSON metrics), plus a new per-PRB UL noise-plus-interference counter (interference over thermal, IoT) from a PHY-tap plugin.
 3. An **incident classifier** correlates the performance counters (PM / KPMs) into a classified incident: an RTWP / UL-interference alarm at carrier level, as an OSS threshold-crossing alarm would. The shim pushes it a KPM report every second over a subscription (websocket `/kpm/subscribe`, in the style of an E2SM-KPM REPORT subscription), and the classifier evaluates the catalogue's detection rules on each report.
 
@@ -11,7 +11,7 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 5. Its `apply_configuration` hands the intent to the **AgentRAN PRB interference agent** (BaseAgent/SharedState, MCP tools, Nemotron). That agent picks the UL PRB blocklist under guardrails and pushes it to the **oCUDU scheduler** at runtime (`prb_blocklist_set`). It then verifies the KPIs and keeps supervising in closed loop. When the interferer goes away, it releases the PRBs.
 
 ```
- srsUE ──UL──► zmq_interferer.py ──► oCUDU gNB ──JSON metrics (ws :8101)──┐
+ OAI UE ──UL─► zmq_interferer.py ──► oCUDU gNB ──JSON metrics (ws :8101)──┐
    ▲            (noise floor +        │  PHY tap: per-PRB N+I (udp :55555)─┼─► E2-like shim :8180 ──► incident classifier
    └────DL──────  narrowband jammer)  │                                    │        ▲    │                 │
                                       └◄── prb_blocklist_set (ws :8101) ◄──┘        │    │ KPMs            ▼ incident
@@ -28,10 +28,10 @@ An end-to-end agentic network demo on one machine. It needs no SDR and no model 
 | --- | --- |
 | `$OCUDU_DIR` (default `~/agentran_demo/ocudu`) | Not in this repo: a clone of `gitlab.com/ocudu/ocudu` at commit `ea1f0fe` with `ocudu_patches/` applied, built in `build/` (see [Requirements](#requirements)) |
 | `ocudu_patches/0001-…patch` | The oCUDU changes as a patch (apply on `ea1f0fe`) |
-| `configs/` | gNB (ZMQ FDD n3 20 MHz), srsUE, Open5GS env and a trimmed `open5gs-5gc.yml` |
-| `docker/` | Compose project `agentran-ocudu`: core (`agentran_5gc`, net `agentran_ran` 10.63.1.0/24), iperf3 sink, srsUE runtime container |
+| `configs/` | gNB (`gnb_zmq_tdd_n41_20mhz.yml`, ZMQ TDD n41 20 MHz), OAI UE (`oai_ue.conf`), Open5GS env and a trimmed `open5gs-5gc.yml` |
+| `docker/` | Compose project `agentran-ocudu`: core (`agentran_5gc`, net `agentran_ran` 10.63.1.0/24), iperf3 sink, OAI UE runtime container (runs the host-built `nr-uesoftmodem`, mounted read-only) |
 | `interference/zmq_interferer.py` | UL channel emulator / ZMQ broker with REST control (:8190) and a per-PRB spectrum view |
-| `e2/ocudu_e2_shim.py` | E2-like shim: metrics websocket + PHY-tap UDP → REST KPMs, IoT baseline (p90 per PRB) with the srsUE spur guard, control → remote commands |
+| `e2/ocudu_e2_shim.py` | E2-like shim: metrics websocket + PHY-tap UDP → REST KPMs, IoT baseline (p90 per PRB) with the UE spur guard, control → remote commands |
 | `e2/test_spur_guard.py` | Spur-guard and random-jammer tests (`python -m e2.test_spur_guard`) |
 | `agentran_ocudu/interference_agent.py` | AgentRAN PRB interference agent (closed loop / on demand) |
 | `agentran_ocudu/mcp_ocudu.py` | MCP server with the oCUDU control tools (counterpart of `mcp_local_UL.py`) |
@@ -209,16 +209,16 @@ AgentRAN:   UL PRB blocklist set to [[20, 34]]   (power and MCS settings reporte
 
 ## Requirements
 
-The demo runs on **one Linux host**. It is not a pure-Python package: it drives a patched gNB, srsUE, a 5G core in Docker and a local LLM. Plan for half a day to set it up the first time.
+The demo runs on **one Linux host**. It is not a pure-Python package: it drives a patched gNB, the OAI UE, a 5G core in Docker and a local LLM. Plan for half a day to set it up the first time.
 
 ### Hardware
 
 | Item | Needed | Tested with |
 |---|---|---|
-| CPU | 16+ cores (gNB, srsUE and the ZMQ broker each keep a core busy) | 72-core Arm (Grace), aarch64 |
+| CPU | 16+ cores (gNB, OAI UE and the ZMQ broker each keep a core busy) | 72-core Arm (Grace), aarch64 |
 | RAM | 64 GB+ | 480 GB |
 | GPU (for the LLM) | NVIDIA GPU with FP8 support and about 40 GB free for vLLM (H100, GH200, L40S 48 GB). Weights are 30.5 GiB, plus KV cache | GH200 96 GB, `LLM_GPU_MEM=0.45` |
-| Disk | about 60 GB (oCUDU + srsRAN builds, Docker images, model weights) | |
+| Disk | about 60 GB (oCUDU + OAI builds, Docker images, model weights) | |
 | Radio | None: everything runs over ZMQ | |
 
 No LLM GPU? Point `VLLM_URL` / `VLLM_MODEL` at any OpenAI-compatible server that serves Nemotron-3-Nano with tool calling, and skip `scripts/llm.sh`. Other models work in principle, but prompts and parsers are tuned for Nemotron (`qwen3_coder` tool-call parser, `nano_v3` reasoning parser).
@@ -227,12 +227,12 @@ No LLM GPU? Point `VLLM_URL` / `VLLM_MODEL` at any OpenAI-compatible server that
 
 | Component | Version / note |
 |---|---|
-| OS | **Ubuntu 22.04** (x86_64 or aarch64). The srsUE container is `ubuntu:22.04` and runs the srsUE binary built on the host, so the host's library versions must match. |
-| Docker | Engine 24+ with Compose v2 (tested 28.4 / v2.39). Your user must be in the `docker` group. Privileged containers must be allowed (srsUE needs a network namespace and a TUN device; this is why no `sudo` is needed). |
+| OS | **Ubuntu 22.04** (x86_64 or aarch64). The UE container is `ubuntu:22.04` and runs the `nr-uesoftmodem` built on the host, so the host's library versions must match. |
+| Docker | Engine 24+ with Compose v2 (tested 28.4 / v2.39). Your user must be in the `docker` group. Privileged containers must be allowed (the OAI UE needs root, real-time threads and a TUN device in the host network namespace; this is why no `sudo` is needed). |
 | NVIDIA Container Toolkit | For `docker run --gpus all` (vLLM) |
 | Python | 3.10+, in a venv with `requirements.txt` (default path `~/.venvs/agentran-demo`, or set `PY`) |
 | oCUDU gNB | `https://gitlab.com/ocudu/ocudu`, commit **`ea1f0fe`**, plus `ocudu_patches/0001-…patch`. Build with ZeroMQ and plugins enabled. Its own build dependencies apply (cmake, gcc, FFTW, mbedTLS, yaml-cpp, libzmq, …; see oCUDU's README) |
-| srsUE | `https://github.com/srsran/srsRAN_4G`, tag `release_25_10`, built with ZeroMQ (`libzmq3-dev` installed before `cmake`) |
+| OAI UE | `https://gitlab.eurecom.fr/oai/openairinterface5g` `develop`, tested at `c8b78200bf` plus commit `ef73d2eff4` from `github.com/HongweiW/openairinterface5g` `develop` (*NR_UE: allow HARQ-ACK to coexist with aperiodic CSI on PUSCH*, not upstream yet; without it the UE can hit an `AssertFatal` because this cell uses aperiodic CSI). Build `nr-uesoftmodem` **and** the ZMQ radio `liboai_zmqdevif.so`, with `-DOAI_ZMQ=ON` |
 | Open5GS | Built by Compose from oCUDU's `docker/open5gs` (v2.7.6); nothing to install |
 | NOC recipe | `https://github.com/NVIDIA/NeMo-Skills`, `recipes/noc-reasoning-agent`. Only `prompts/prompt_incident.yaml` and `scripts/utils/reasoning_processes.py` are read; nothing is modified |
 | LLM weights | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8` from Hugging Face, in a HF cache directory (`LLM_HF_HOME`, default `~/.cache/huggingface`). vLLM image `nvcr.io/nvidia/vllm:25.12.post1-py3` (an NGC login may be needed) |
@@ -253,9 +253,10 @@ cd ~/agentran_demo/ocudu && git checkout ea1f0fe
 git apply ~/agentran/ocudu_demo/ocudu_patches/0001-agentran-prb-blocklist-and-interference-tap.patch
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_ZEROMQ=ON -DENABLE_PLUGINS=ON && cmake --build build -j"$(nproc)"
 
-# 3. srsUE (default ~/srsRAN_4G/build, or set SRSRAN_BUILD)
-git clone -b release_25_10 https://github.com/srsran/srsRAN_4G ~/srsRAN_4G
-cmake -S ~/srsRAN_4G -B ~/srsRAN_4G/build && cmake --build ~/srsRAN_4G/build -j"$(nproc)"
+# 3. OAI UE (default ~/openairinterface5g, or set OAI_DIR). Two build steps: --nrUE does not build the ZMQ radio
+git clone -b develop https://github.com/HongweiW/openairinterface5g ~/openairinterface5g   # upstream develop + ef73d2eff4
+cd ~/openairinterface5g/cmake_targets && ./build_oai -I && ./build_oai --nrUE --ninja --cmake-opt -DOAI_ZMQ=ON
+cd ran_build/build && ninja oai_zmqdevif && ls nr-uesoftmodem liboai_zmqdevif.so
 
 # 4. NOC recipe (read-only; default ~/NeMo-Skills, or set NOC_RECIPE_DIR)
 git clone https://github.com/NVIDIA/NeMo-Skills ~/NeMo-Skills
@@ -267,7 +268,7 @@ huggingface-cli download nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-FP8
 cp local.env.example local.env && $EDITOR local.env
 ```
 
-`scripts/demo.sh`, `ran.sh` and `llm.sh` source `local.env` if it exists. Every location (`OCUDU_DIR`, `SRSRAN_BUILD`, `NOC_RECIPE_DIR`, `PY`, `LLM_HF_HOME`, `DEMO_LOGS`, `DEMO_STATE`) has a default under `$HOME`; logs and state go to `~/agentran_demo/{logs,state}`.
+`scripts/demo.sh`, `ran.sh` and `llm.sh` source `local.env` if it exists. Every location (`OCUDU_DIR`, `OAI_DIR`, `NOC_RECIPE_DIR`, `PY`, `LLM_HF_HOME`, `DEMO_LOGS`, `DEMO_STATE`) has a default under `$HOME`; logs and state go to `~/agentran_demo/{logs,state}`.
 
 Checks that need no RAN or GPU: `python -m telemetry.test_catalogue` and `python -m e2.test_spur_guard`.
 
@@ -275,11 +276,11 @@ Checks that need no RAN or GPU: `python -m telemetry.test_catalogue` and `python
 
 ```bash
 cd agentran/ocudu_demo
-scripts/demo.sh start          # vLLM via scripts/llm.sh (if down), core, gNB, interferer, srsUE + UL iperf3, shim, dashboard
+scripts/demo.sh start          # vLLM via scripts/llm.sh (if down), core, gNB, interferer, OAI UE + UL iperf3, shim, dashboard
 # browser: http://127.0.0.1:7870   (remote: ssh -L 7870:localhost:7870 <user>@<server>)
 ```
 
-The first start is slow: Docker builds the Open5GS and UE images, vLLM loads the model (a few minutes), and srsUE spends several minutes planning FFTs (cached afterwards). Then capture the baseline as described in the scenario below.
+The first start is slow: Docker builds the Open5GS and UE images, and vLLM loads the model (a few minutes). The OAI UE attaches in about 10-20 s. Then capture the baseline as described in the scenario below.
 
 ### The dashboard
 
@@ -307,10 +308,10 @@ Click an agent in the architecture view to open its page:
 ### The scenario
 
 1. With the jammer **off**, wait about 30 s and press **Capture baseline**. It learns each PRB's 90th-percentile N+I over the last 30 s, and any PRB more than 10 dB above the carrier median is added to the UE spur PRBs (see the notes). You only need to do this once; it is stored in `$DEMO_STATE/prb_baseline.json`. Recapture it if you change gNB or UE settings, or the UL load.
-2. Press **Jammer ON** (default PRB 20-35, INR 25 dB). The scheduler is not interference-aware, so the UE's transport blocks keep spanning PRBs 20-35. As a result, UL SINR drops from 25 to 14 dB, MCS from 28 to 13, BLER rises to about 40%, and UL throughput falls from about 62 to 16 Mbps. After a 6 s persistence filter the alarm is raised.
+2. Press **Jammer ON** (default PRB 20-35, INR 25 dB). The scheduler is not interference-aware, so the UE's transport blocks keep spanning PRBs 20-35. As a result, UL SINR drops from about 28 to 12-15 dB, MCS from 28 to 12, BLER rises to about 23%, and UL throughput falls from about 10.5 to 4.7 Mbps. After a 6 s persistence filter the alarm is raised.
 3. Press **Run NOC agent**, or tick *auto-run on alarm*. It works through the SOP and calls `apply_configuration`, which hands the job to AgentRAN.
-4. AgentRAN blocks PRBs 20-35. The UE is now scheduled on PRBs 36-105 (UL PUSCH must be contiguous, so PRBs 0-19 stay unused too), and the KPIs recover to MCS 28, BLER 0% and about 56 Mbps. The jammer is still there, so the alarm drops to MINOR.
-5. Press **Jammer OFF**. AgentRAN is now in closed loop. Within about 20-40 s it sees that the blocked PRBs are clean and releases them. The alarm clears and throughput returns to about 62 Mbps.
+4. AgentRAN blocks PRBs 20-35. The UE is now scheduled on PRBs 36-105 (UL PUSCH must be contiguous, so PRBs 0-19 stay unused too), and the KPIs recover to SINR 27 dB, MCS 28 and BLER 0% (throughput briefly peaks at about 15 Mbps while the iperf3 backlog drains). The jammer is still there, so the alarm drops to MINOR.
+5. Press **Jammer OFF**. AgentRAN is now in closed loop. Within about 20-40 s it sees that the blocked PRBs are clean and releases them. The alarm clears and throughput returns to about 10.5 Mbps.
 
 **Random jammer.** Press **Random jammer: ON** in step 2, tick *auto-run NOC agent on alarm* and turn the closed loop on, then leave it running. Every 60-150 s (random) the jammer changes by itself:
 
@@ -323,7 +324,7 @@ Click an agent in the architecture view to open its page:
 
 A jammer can also move straight to a new place, so AgentRAN has to release the old range and block the new one. The status next to the button shows the current state and the time to the next change. The chart markers and the message flow label these changes "random jammer". Pressing **Jammer ON/OFF** or **Reset demo** stops random mode. API: `POST /api/interferer/random {"enabled": true, "min_s": 60, "max_s": 150}` (a dwell of at least 20 s).
 
-The UL load is iperf3 at 30 Mbps (`UL_RATE` in `scripts/ran.sh`). When clean, the UE uses most PRBs at MCS 28, with headroom. When jammed, the MCS drop makes it PRB-limited, so throughput really falls. Rates in the KPIs are gNB air-time rates, about twice the wall-clock iperf rate, because ZMQ runs slower than real time.
+The UL load is TCP iperf3 at 5 Mbps wall clock (`UL_RATE` in `scripts/ran.sh`). The TDD cell has 3 UL slots in 10, so its UL capacity is about 21 Mbps (106 PRB, MCS 28). When clean, the UE uses about half of it. When jammed, the MCS drop makes it PRB-limited, so throughput really falls. Rates in the KPIs are gNB air-time rates, about twice the wall-clock iperf rate, because ZMQ runs slower than real time.
 
 Unattended: `scripts/scenario_ul_interference.py` (add `--start/--stop/--inr` to move the interferer).
 Stop: `scripts/demo.sh stop` (core and vLLM stay up), or `scripts/demo.sh stop all`.
@@ -338,13 +339,21 @@ Ports: vLLM 8000, gNB remote control 8101, shim 8180, interferer 8190, dashboard
 
   All 17 tools are answered from live data or simple site facts. Write actions other than configuration through the RAN controller are denied.
 * **The counter is computed, not from a vendor OSS.** It is the per-PRB equivalent of the RTWP / "UL interference power per PRB" counters. The values are shown in dBm with a fixed calibration offset (`--cal-dbm` in the shim). The useful quantity is IoT: the rise over the per-PRB clean baseline.
-* **srsUE emits static narrowband spurs** (around PRBs 3, 5 and 69-71) and some in-band emission next to its PUSCH. The spurs are only visible while the UE leaves part of the carrier empty (about 60 of 106 PRBs scheduled). When it fills the carrier they vanish. A baseline captured at full load therefore missed them, and later the spurs showed up as +25-29 dB "interference": a false RAN-003 alarm, and AgentRAN blocked PRB 5 and 69-71. Two guards prevent this now:
+* **UE spurs.** The OAI UE leaks its DC / LO at the carrier centre, PRB 53, about 5 dB above the floor. (The earlier srsUE had static spurs on PRBs 3, 5 and 69-71 that appeared or vanished with the UE's load; a baseline captured at full load missed them, and they later showed up as +25-29 dB "interference", a false RAN-003 alarm and blocked PRBs.) Two guards handle UE spurs:
   * the baseline keeps each PRB's 90th percentile instead of the median, and learns spur PRBs at capture time;
-  * `spur_guard()` in the shim caps a spur PRB's IoT at the lower of its nearest non-spur neighbours. A lone spur reads ~0 dB whatever the load does, and a jammer covering a spur PRB keeps it at the jammer level, so the range stays contiguous. The spur PRBs are `--spur-prbs` (default `3,5,69-71`) plus the learned ones, and are listed as `ue_spur_prbs` in the snapshot.
+  * `spur_guard()` in the shim caps a spur PRB's IoT at the lower of its nearest non-spur neighbours. A lone spur reads ~0 dB whatever the load does, and a jammer covering a spur PRB keeps it at the jammer level, so the range stays contiguous. The spur PRBs are `--spur-prbs` (default `53`) plus the learned ones, and are listed as `ue_spur_prbs` in the snapshot.
 
-  The cost: under a spur the jammer itself can't be measured. A jammer whose edge is on a spur PRB is localised up to 2 PRBs short (PRB 70-76 is seen as 72-76), which AgentRAN's optional 1-2 guard PRBs cover. The ±2 PRB guard of the DM-RS measurement absorbs the in-band emission.
+  The cost: under a spur the jammer itself can't be measured. A jammer whose edge is on a spur PRB is localised up to 1 PRB short, which AgentRAN's optional 1-2 guard PRBs cover. The ±2 PRB guard of the DM-RS measurement absorbs the in-band emission.
 * **Interference threshold.** A PRB counts as interfered when its IoT is above 12 dB. That threshold is used in the incident classifier, in AgentRAN and in the NOC tools. With the DM-RS-based measurement, PRBs outside the jammer stay within a few dB, and the edge PRB next to the jammer reaches about +8 dB. The jammer itself is at about +25 dB. The old ~10 dB "secondary rise" near PRB 40-46 turned out to be UE emission next to its allocation, and it is gone with the new measurement.
-* **ZMQ runs slower than real time** (about 0.35×), so "seconds" in the KPIs are wall-clock seconds, not air-interface time.
+* **ZMQ runs slower than real time** (about 0.65× idle, 0.45× under load): the gNB, the interferer and the UE exchange IQ in lockstep. The gNB's counters are in air-interface time; iperf3 and the dashboard clock are wall-clock time.
 * **LLM start-up.** `scripts/llm.sh` starts vLLM in a container named `edge_llm` with 45 % of GPU memory (`LLM_GPU_MEM`), 32k context and prefix caching. If something else already serves port 8000 it leaves it alone. It does not use the recipe's `serve_nemotron_vllm.sh`: that script sets `VLLM_USE_FLASHINFER_MOE_FP8=1`, which on an SM90 GPU (no TRT-LLM MoE backend) spends about 30 minutes JIT-compiling FlashInfer MoE kernels before the server starts.
-* **First srsUE start in a fresh state directory is slow** (several minutes of FFTW planning). The wisdom is cached in `$DEMO_STATE/ue_home` and saved only when srsUE exits cleanly.
-* **Open5GS config is trimmed.** The fresh clone's `open5gs-5gc.yml` advertises extra TACs and S-NSSAIs, and srsUE (srsRAN_4G) cannot unpack the resulting Registration Accept. `configs/open5gs-5gc.yml` is trimmed to TAC 7 / SST 1. The DNN is `internet`.
+* **Why TDD n41, and the OAI UE settings it needs.** Each of these cost a debug cycle when the demo moved from srsUE to the OAI UE (2026-12-03):
+  * *FDD does not attach.* Over ZMQ the OAI UE loops on Msg3 on an FDD cell (a +816 Hz UL CFO from its UL phase compensation, exposed by the separate UL and DL carriers). On TDD, UL and DL share one carrier and the CFO is 0 Hz. Band n41 at 15 kHz SCS keeps the old cell's 106 PRBs and 23.04 MS/s, so the interferer, PHY tap, shim and dashboard did not change.
+  * *PRACH must be a long format.* oCUDU's default TDD PRACH (`prach_config_index` 159, short format B4) is never detected from the OAI UE at 15 kHz with three-quarter sampling (`-E`). Index 7 (format 0, subframe 9, every frame) is detected at a metric of about 25.
+  * *DM-RS must be explicit.* Without `dmrs_additional_position: 2` for PUSCH (and PDSCH), the UE and the gNB disagree on the DM-RS symbols, compute different TBS, and every PUSCH after Msg3 fails CRC (RRC Setup times out).
+  * *Other OAI settings,* from the proven 100 MHz OAI set-up: gNB `tx_gain: -30` (the cf32 DL otherwise saturates the UE's int16 demodulator), aperiodic CSI, PDSCH rank 1, UCI beta offsets, and an absolute `--uecap_file` path.
+  * *Noise floor.* The OAI UE transmits about 30 dB lower than srsUE did. The interferer's floor is -68 dBFS (≈25-28 dB PUSCH SNR) and the PHY tap's `cal_db=9` keeps the clean floor at about -118 dBm/PRB. At the srsUE-era -35 dBFS the UE's PRACH was buried under the noise, and the gNB only saw false preamble detections.
+  * *Restart the chain as a whole.* The ZMQ lockstep cannot recover if only the UE restarts: `scripts/ran.sh stop && scripts/ran.sh start`.
+  * *TCP only.* UDP iperf3 fails in its control handshake over this link; the demo's load is TCP.
+  * The OAI UE logs `Need to implement delta_TC for band 41` on every PUSCH; it is harmless (delta_TC is taken as 0).
+* **Open5GS config is trimmed.** The fresh clone's `open5gs-5gc.yml` advertises extra TACs and S-NSSAIs, and the earlier srsUE could not unpack the resulting Registration Accept. `configs/open5gs-5gc.yml` is trimmed to TAC 7 / SST 1. The DNN is `internet`.

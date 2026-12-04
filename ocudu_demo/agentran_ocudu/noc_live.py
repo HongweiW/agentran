@@ -54,7 +54,7 @@ SITE = "SITE-LAB-01"
 GNB = "gNB-OCUDU-01"
 CELL = "gNB-OCUDU-01/Cell-1"
 SECTOR = "SITE-LAB-01-S1"
-CELL_DESC = "PCI 1, NR band n3 FDD, DL 1843.2 MHz / UL 1748.2 MHz, 20 MHz (106 PRB, 15 kHz SCS), 1T1R"
+CELL_DESC = "PCI 1, NR band n41 TDD, 2600.01 MHz (UL and DL), 20 MHz (106 PRB, 15 kHz SCS), 6D/3U per 10 ms, 1T1R"
 # SOP used only if an alarm carries none (normally the alarm type from the catalogue selects it).
 FAULT_CATEGORY = os.environ.get("NOC_FAULT_CATEGORY", "ran_interference_mitigation")
 
@@ -321,7 +321,7 @@ class LiveTools:
                 f"{CELL}: state ACTIVE ({CELL_DESC}). Connected UEs: {len(snap.get('ues') or {})}.\n"
                 f"Scheduler latency avg {cell.get('average_latency')} us (max {cell.get('max_latency')} us), "
                 f"failed UCI allocations {cell.get('nof_failed_uci_allocs')}, late UL HARQs {cell.get('late_ul_harqs')}.\n"
-                "Neighbour cells: none configured on this carrier (single-cell site); no co-site cells on band n3.\n"
+                "Neighbour cells: none configured on this carrier (single-cell site); no co-site cells on band n41.\n"
                 + (await self._corr(("rule_out",)))[1])
 
     async def t_query_performance(self, metric_type: str = "", **_):
@@ -337,7 +337,7 @@ class LiveTools:
     async def t_query_topology(self, element_id: str = "", **_):
         """[fixed] Fixed topology answer: single cell, no neighbours on the carrier (rules out co-channel neighbours)."""
         return (f"{SITE} hosts {GNB} with one cell ({CELL}). Upstream: N2/N3 to the 5GC (10.63.1.2), status up. "
-                "No neighbour relations configured; no other cells of this operator on the 1748.2 MHz UL carrier "
+                "No neighbour relations configured; no other cells of this operator on the 2600.01 MHz carrier "
                 "in the area. No common alarms on upstream devices.")
 
     async def t_query_rf_status(self, sector_or_antenna_id: str = "", **_):

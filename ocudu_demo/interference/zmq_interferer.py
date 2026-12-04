@@ -9,9 +9,9 @@ script and the dashboard switch the jammer on/off and move it with POST /interfe
 (PHY-tap IoT, alarm, NOC reasoning, AgentRAN blanking) reacts to that alone. /spectrum gives a ground-truth view
 (before/after the jammer) to compare with what the gNB measures.
 
-Sits between srsUE's TX socket and the gNB's RX socket:
+Sits between the UE's TX socket (OAI nr-uesoftmodem) and the gNB's RX socket:
 
-    srsUE tx (REP, bind :4001)  <--REQ--  [this broker]  <--REQ--  gNB rx (connects :4101, broker binds REP)
+    UE tx (REP, bind :4001)     <--REQ--  [this broker]  <--REQ--  gNB rx (connects :4101, broker binds REP)
 
 For every request from the gNB the broker requests one burst from the UE, adds the precomputed noise +
 interference waveform (a circular buffer, so it is continuous across bursts) and forwards it to the gNB.
@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 import zmq
 
-SCS_HZ = 15e3   # subcarrier spacing of the n3 FDD carrier used in the demo
+SCS_HZ = 15e3   # subcarrier spacing of the n41 TDD carrier used in the demo
 SC_PER_PRB = 12  # subcarriers per PRB
 
 
@@ -248,11 +248,12 @@ def main():
     -> reply to the gNB. One request, one reply, in strict lockstep (see the note below).
     """
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--ue-tx", default="tcp://127.0.0.1:4001", help="srsUE TX (REP) address to request from")
+    ap.add_argument("--ue-tx", default="tcp://127.0.0.1:4001", help="UE TX (REP) address to request from")
     ap.add_argument("--gnb-rx", default="tcp://127.0.0.1:4101", help="address to bind for the gNB RX (REQ)")
     ap.add_argument("--srate", type=float, default=23.04e6)
     ap.add_argument("--nof-prb", type=int, default=106)
-    ap.add_argument("--noise-dbfs", type=float, default=-35.0, help="thermal floor power per sample (dBFS)")
+    ap.add_argument("--noise-dbfs", type=float, default=-68.0,
+                    help="thermal floor power per sample (dBFS); -68 gives ~25 dB PUSCH SNR with the OAI UE")
     ap.add_argument("--buf-len", type=int, default=1 << 22)
     ap.add_argument("--http", default="127.0.0.1:8190")
     ap.add_argument("--ue-timeout-ms", type=float, default=3000,

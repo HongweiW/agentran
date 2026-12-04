@@ -1,4 +1,4 @@
-# AgentRAN x oCUDU demo: 5G core (Open5GS), UL traffic sink and srsUE.
+# AgentRAN x oCUDU demo: 5G core (Open5GS), UL traffic sink and the OAI UE.
 # The gNB, interferer, E2 shim, agents and dashboard run on the host (see ../scripts/).
 name: agentran-ocudu
 
@@ -45,13 +45,15 @@ services:
     network_mode: host
     privileged: true
     environment:
-      SRSRAN_BUILD: ${SRSRAN_BUILD:-${HOME}/srsRAN_4G/build}
+      OAI_DIR: ${OAI_DIR:-${HOME}/openairinterface5g}
+      UE_SSB: ${UE_SSB:-72}
+      UE_DL_HZ: ${UE_DL_HZ:-2600010000}
     volumes:
-      - ${SRSRAN_BUILD:-${HOME}/srsRAN_4G/build}:${SRSRAN_BUILD:-${HOME}/srsRAN_4G/build}:ro
+      # OAI tree with nr-uesoftmodem + liboai_zmqdevif.so built (read-only: the UE never writes into it)
+      - ${OAI_DIR:-${HOME}/openairinterface5g}:${OAI_DIR:-${HOME}/openairinterface5g}:ro
       - ../configs:/configs:ro
       - ${DEMO_LOGS:-${HOME}/agentran_demo/logs}:/logs
-      # srsRAN caches FFTW plans (~/.srsran_fftwisdom); keep them so later starts are fast.
-      - ${DEMO_STATE:-${HOME}/agentran_demo/state}/ue_home:/root
+    tty: true                 # line-buffered UE log in `docker logs`
     entrypoint: ["/ue_entrypoint.sh"]
     profiles: ["ue"]
 

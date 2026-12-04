@@ -43,7 +43,7 @@ CLEAR_AFTER_S = _R3["clear_after_s"]
 REPORT_PERIOD_S = 1.0      # KPM report period requested from the shim
 REPORT_WINDOW_S = 8.0      # aggregation window of each report
 SEV_RANK = {"CRITICAL": 3, "MAJOR": 2, "MINOR": 1, "WARNING": 0}  # picks the alarm an incident is opened for
-CELL_TXT = "carrier 1748.2 MHz (gNB-OCUDU-01/Cell-1)"  # managed-object name used in the alarm text
+CELL_TXT = "carrier 2600.01 MHz (gNB-OCUDU-01/Cell-1)"  # managed-object name used in the alarm text
 
 
 class IncidentClassifier:

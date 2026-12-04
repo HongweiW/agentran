@@ -14,7 +14,7 @@ It turns two raw gNB feeds into "standard-looking" counters:
   1. per-UE scheduler KPMs (SINR, MCS, BLER, throughput, BSR, PHR, TA) aggregated over a window, and
   2. a per-PRB Interference-over-Thermal (IoT) view: N+I per PRB minus a learned per-PRB baseline, the list of
      elevated PRB ranges (what the NOC agent localises and AgentRAN blanks) and how much of the UE's PUSCH sits
-     on them (why SINR/MCS drop). srsUE's own static spurs are handled by `spur_guard()` (see there).
+     on them (why SINR/MCS drop). The UE's own static spurs (OAI: DC leakage at PRB 53) are handled by `spur_guard()` (see there).
 
 Plays the role that InfluxDB + dl_metrics_forwarder.py + UL_control_termination.py play for the OAI fork:
 
@@ -51,11 +51,11 @@ import statistics
 import time
 from typing import Any
 
-# srsUE emits static spurs on a few UL PRBs (its own TX artifacts, not interference). They only show up while
-# the UE leaves part of the carrier empty (~60 of 106 PRBs scheduled) and vanish when it fills the carrier, so a
-# baseline captured at full load does not contain them. These PRBs, plus any learned at capture time, go
-# through spur_guard(). Override with --spur-prbs.
-DEFAULT_SPUR_PRBS = "3,5,69-71"
+# The UE can emit static spurs on a few UL PRBs (its own TX artifacts, not interference). The OAI UE leaks its DC /
+# LO at the carrier centre, PRB 53 of 106, about 4-5 dB above the floor. A spur's level depends on the UE's load, so
+# a baseline captured at one load would flag it at another. These PRBs, plus any learned at capture time, go through
+# spur_guard(). Override with --spur-prbs.
+DEFAULT_SPUR_PRBS = "53"
 SPUR_LEARN_DB = 10.0  # at capture, a PRB this far above the carrier median is learned as a spur PRB
 
 
@@ -180,7 +180,7 @@ class State:
     def capture_baseline(self, window: float = 30.0) -> dict:
         """Learn the per-PRB IoT baseline from the PRB reports of the last `window` seconds.
 
-        Called (via POST /baseline/capture) while no jammer is on. srsUE has static spurs on a few PRBs, so a
+        Called (via POST /baseline/capture) while no jammer is on. The UE has static spurs on a few PRBs, so a
         per-PRB reference is needed: IoT = N+I - baseline is then ~0 dB on a clean carrier and only real
         interference stands out. The spur level depends on how many PRBs the UE schedules, so each PRB keeps its
         90th percentile over the window (not the median) to hold the higher spur state too. PRBs that sit
@@ -284,7 +284,7 @@ class State:
                  "max_iot_db": round(max(iot[a:b]), 1)} for a, b in ranges
             ],
             "baseline": "per-PRB learned" if self.baseline else "cell-wide median",
-            "ue_spur_prbs": sorted(self.spur_prbs),  # srsUE static spurs, IoT capped by spur_guard()
+            "ue_spur_prbs": sorted(self.spur_prbs),  # UE static spurs (OAI DC leakage), IoT capped by spur_guard()
             # carrier-average rise; PRBs below their baseline (UE spurs absent this time) count as 0 dB
             "mean_iot_db": round(statistics.mean(max(0.0, v) for v in iot if v is not None), 2),
             "pusch_use": use,
@@ -662,7 +662,7 @@ def main():
                     help="offset added to the tap's dB values to express N+I in dBm per PRB")
     ap.add_argument("--baseline-file", default=os.path.join(os.environ.get("DEMO_STATE", os.path.expanduser("~/agentran_demo/state")), "prb_baseline.json"))
     ap.add_argument("--spur-prbs", default=DEFAULT_SPUR_PRBS,
-                    help="srsUE static-spur PRBs whose IoT is capped by their neighbours (spur_guard); '' for none")
+                    help="UE static-spur PRBs whose IoT is capped by their neighbours (spur_guard); '' for none")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8180)
     args = ap.parse_args()

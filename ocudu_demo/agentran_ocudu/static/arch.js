@@ -2,7 +2,7 @@
 'use strict';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const NODES = {
-  ue:   { x: 78,  y: 72,  w: 120, h: 62, name: 'srsUE', tag: 'UE', tc: '#334155', role: ['UL iperf 30 Mbps'], go: '#/flow' },
+  ue:   { x: 78,  y: 72,  w: 120, h: 62, name: 'OAI UE', tag: 'UE', tc: '#334155', role: ['UL iperf 5 Mbps (wall)'], go: '#/flow' },
   itf:  { x: 236, y: 72,  w: 140, h: 62, name: 'Interferer', tag: 'channel', tc: '#4a1d2a', role: ['UL noise + jammer'], go: '#/flow' },
   gnb:  { x: 448, y: 72,  w: 248, h: 62, name: 'oCUDU gNB', tag: 'RAN', tc: '#1e3a8a', role: ['scheduler PRB blocklist · PHY tap per-PRB N+I'], go: '#/flow' },
   mon:  { x: 92,  y: 186, w: 150, h: 58, name: 'Incident classifier', tag: 'PM', tc: '#4b3a12', role: ['counters → alarm type'], go: '#/catalogue' },
@@ -29,7 +29,7 @@ function el(tag, attrs, parent, text) { const e = document.createElementNS(SVGNS
 
 function buildArch() {
   const s = $('arch'); s.innerHTML = '';
-  [[4, 6, 128, 'RAN · 5G SA over ZMQ · oCUDU + srsUE + Open5GS'], [4, 140, 158, 'Counters, alarms & control · E2-like'], [4, 304, 190, 'Agents · reasoning on a local LLM']]
+  [[4, 6, 128, 'RAN · 5G SA over ZMQ · oCUDU + OAI UE + Open5GS · TDD n41'], [4, 140, 158, 'Counters, alarms & control · E2-like'], [4, 304, 190, 'Agents · reasoning on a local LLM']]
     .forEach(([x, y, h, t]) => { el('rect', { x, y, width: 592, height: h, rx: 10, class: 'band' }, s); el('text', { x: x + 10, y: y + 14, class: 'band-t' }, s, t); });
   const eg = el('g', {}, s);
   EDGES.forEach(([a, b, lab]) => {

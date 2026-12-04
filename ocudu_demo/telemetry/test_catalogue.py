@@ -46,7 +46,7 @@ def types(rep):
 
 
 def test_clean():
-    """A clean carrier must raise nothing (no false alarms on srsUE spurs once the baseline is learned)."""
+    """A clean carrier must raise nothing (no false alarms on UE spurs once the baseline is learned)."""
     assert types(report([0.2] * N)) == set()
 
 

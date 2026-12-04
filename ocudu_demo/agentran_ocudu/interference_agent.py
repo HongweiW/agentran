@@ -236,7 +236,7 @@ class PRBInterferenceAgent(BaseAgent):
             f"outcome={d.get('outcome', {}).get('summary', 'n/a')}" for d in self.decisions[-4:]) or "- none"
         system = (
             "You are the AgentRAN PRB interference agent controlling the uplink scheduler of an oCUDU 5G gNB "
-            "(single cell, FDD band n3, 20 MHz, 106 UL PRBs numbered 0-105, 15 kHz SCS). You can exclude UL PRB "
+            "(single cell, TDD band n41, 20 MHz, 106 UL PRBs numbered 0-105, 15 kHz SCS). You can exclude UL PRB "
             "ranges from PUSCH scheduling. Blocked PRBs keep being measured, so you can see when interference "
             "disappears. PUSCH allocations are contiguous, so a block in the middle of the band leaves the UE "
             "the largest free contiguous segment. Decide the UL PRB blocklist that best satisfies the intent.")

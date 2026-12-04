@@ -1,6 +1,6 @@
 """Tests of the UE-spur handling and the random jammer, without a running RAN. Run: python -m e2.test_spur_guard
 
-Role in the demo: srsUE's static spurs (PRB 3, 5, 69-71) must never raise an interference alarm, whatever the UE's
+Role in the demo: a UE's static spurs (tested with a multi-PRB set, 3, 5 and 69-71) must never raise an interference alarm, whatever the UE's
 load does to them, while a real jammer over the same PRBs must still be seen as one contiguous range. The random
 jammer must only produce settings the channel emulator accepts and keep returning to a clean carrier.
 """

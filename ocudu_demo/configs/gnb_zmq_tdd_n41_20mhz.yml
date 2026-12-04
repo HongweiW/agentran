@@ -1,0 +1,99 @@
+# AgentRAN x oCUDU x NOC-reasoning demo gNB.
+# Single cell, TDD band n41, 20 MHz (106 PRB), 15 kHz SCS, SISO, ZMQ radio, OAI nr-uesoftmodem as the UE.
+# TDD, not FDD: over ZMQ the OAI UE loops on Msg3 on an FDD cell (+816 Hz UL CFO from its UL phase compensation,
+# exposed by separate UL/DL carriers). On a TDD cell UL and DL share one carrier and the CFO is 0 Hz.
+#   DL : gNB tx tcp://127.0.0.1:4000  ->  OAI UE rx
+#   UL : OAI UE tx tcp://127.0.0.1:4001 -> interferer broker -> tcp://127.0.0.1:4101 -> gNB rx
+# The broker (interference/zmq_interferer.py) adds a thermal noise floor and optional narrowband interference.
+
+cu_cp:
+  amf:
+    addrs: 10.63.1.2          # open5gs container in the agentran_ran docker network
+    port: 38412
+    bind_addrs: 10.63.1.1     # docker bridge gateway (host side)
+    supported_tracking_areas:
+      - tac: 7
+        plmn_list:
+          - plmn: "00101"
+            tai_slice_support_list:
+              - sst: 1
+
+cell_cfg:
+  dl_arfcn: 520002            # 2600.01 MHz, n41 (TDD); on the 15 kHz channel raster (multiple of 3)
+  band: 41
+  channel_bandwidth_MHz: 20
+  common_scs: 15
+  plmn: "00101"
+  tac: 7
+  pci: 1
+  nof_antennas_dl: 1
+  nof_antennas_ul: 1
+  prach:
+    prach_config_index: 7     # long format 0, every frame, subframe 9. The default (159, short B4) is never detected from the OAI UE at 15 kHz with -E
+    prach_root_sequence_index: 1
+    zero_correlation_zone: 0
+    fixed_msg3_mcs: 0
+    max_msg3_harq_retx: 4
+    total_nof_ra_preambles: 64
+    nof_cb_preambles_per_ssb: 64
+    ra_resp_window: 10
+  # OAI UE workarounds, from the proven OAI x oCUDU TDD n78 setup:
+  csi:
+    csi_rs_enabled: true
+    report_type: aperiodic    # CSI rides PUSCH: the OAI UE DTXes HARQ-ACK muxed with periodic CSI on PUCCH F2
+  pucch:
+    nof_cell_csi_res: 0
+  pdsch:
+    max_rank: 1
+    dmrs_additional_position: 2   # explicit: OAI and oCUDU otherwise disagree on the DM-RS symbols (TBS mismatch)
+  pusch:
+    mcs_table: qam64
+    max_rank: 1
+    dmrs_additional_position: 2   # explicit, see pdsch
+    p0_nominal_with_grant: -76
+    olla_snr_inc_step: 0.001
+    olla_target_bler: 0.01
+    target_sinr: 10
+    beta_offset_ack_idx_1: 11
+    beta_offset_ack_idx_2: 6
+    beta_offset_ack_idx_3: 4
+    beta_offset_csi_p1_idx_1: 13
+    beta_offset_csi_p1_idx_2: 10
+    beta_offset_csi_p2_idx_1: 13
+    beta_offset_csi_p2_idx_2: 10
+
+ru_sdr:
+  device_driver: zmq
+  srate: 23.04
+  device_args: tx_port=tcp://127.0.0.1:4000,rx_port=tcp://127.0.0.1:4101,base_srate=23.04e6
+  tx_gain: -30               # digital scale over ZMQ: at 0 dB the cf32 DL saturates the OAI UE's int16 demod
+  rx_gain: 0
+  otw_format: default
+  expert_cfg:
+    tx_mode: continuous
+
+expert_phy:
+  enable_phy_tap: true
+  # Per-PRB UL noise+interference counter (plugins/prb_interference_tap). cal_db maps dBFS to the dBm scale shown
+  # in the demo (clean floor around -118 dBm/PRB with the interferer floor at -68 dBFS).
+  phy_tap_arguments: "udp=127.0.0.1:55555,period_ms=500,cal_db=9,guard=2"
+
+remote_control:
+  enabled: true
+  bind_addr: 127.0.0.1
+  port: 8101
+
+metrics:
+  enable_json: true
+  enable_log: false
+  periodicity:
+    du_report_period: 1000
+  layers:
+    enable_sched: true
+
+log:
+  filename: /tmp/gnb.log   # overridden by scripts/ran.sh: log --filename $DEMO_LOGS/gnb.log
+  all_level: warning
+
+pcap:
+  mac_enable: false
