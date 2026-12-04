@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agentic NOC Reasoning Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Same family as explainer 08 (interference loop) and the code map. Wider main column: the architecture diagram needs the room. */
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --ink: #13202c; --ink-2: #475665; --ink-3: #758392; --rule: #d3dae1; --soft: #e5ebf1;
+  --radio: #2f6fd6;   /* network elements, interfaces */
+  --meas: #0f8f9e;    /* observability path */
+  --alarm: #d0453b;   /* incidents, escalation */
+  --noc: #c27a05;     /* NOC reasoning */
+  --ar: #7a4fd0;      /* domain agents */
+  --tool: #3f5bb5;    /* domain tools / apps */
+  --twin: #1f8a70;    /* simulation / digital twin */
+  --llm: #c03c8c;     /* model serving */
+  --human: #6a5d52;   /* humans, ticketing */
+  --ok: #2f8a4a;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f151b; --panel: #161f28; --ink: #e6ecf1; --ink-2: #aebbc7; --ink-3: #7f8d9b; --rule: #2a3845; --soft: #1d2a36;
+    --radio: #5b93f0; --meas: #2bb4c3; --alarm: #f0675c; --noc: #e6a02a; --ar: #a283ef; --tool: #7f97ee; --twin: #3cc39f; --llm: #e46bb0; --human: #c4b3a4; --ok: #4fbf6c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f151b; --panel: #161f28; --ink: #e6ecf1; --ink-2: #aebbc7; --ink-3: #7f8d9b; --rule: #2a3845; --soft: #1d2a36;
+  --radio: #5b93f0; --meas: #2bb4c3; --alarm: #f0675c; --noc: #e6a02a; --ar: #a283ef; --tool: #7f97ee; --twin: #3cc39f; --llm: #e46bb0; --human: #c4b3a4; --ok: #4fbf6c; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 80px; }
+main { max-width: 1180px; margin: 0 auto; display: grid; gap: 30px; }
+.prose { max-width: 72ch; }
+h1, h2 { font-family: var(--display); font-weight: 600; text-wrap: balance; line-height: 1.12; margin: 0; }
+h1 { font-size: clamp(2.1rem, 5.4vw, 3rem); letter-spacing: -0.01em; }
+h2 { font-size: 1.7rem; margin-top: 14px; }
+h3 { font-size: 1rem; margin: 0 0 4px; font-weight: 600; }
+h4 { font: 600 0.72rem/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 10px 0 2px; }
+p { margin: 0 0 0.8em; }
+ul, ol { margin: 0 0 0.8em; padding-left: 1.3em; }
+li { margin: 2px 0; }
+.kicker { font: 500 0.75rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 12px; }
+.lead { font-size: 1.12rem; color: var(--ink-2); }
+section { display: grid; gap: 14px; }
+main > *, section > *, .bench > * { min-width: 0; }
+.step { font: 500 0.78rem/1 var(--mono); color: var(--noc); letter-spacing: 0.08em; }
+code { font-family: var(--mono); font-size: 0.88em; }
+.bench { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.cap { font-size: 0.84rem; color: var(--ink-3); }
+.callout { border-left: 3px solid var(--noc); padding: 4px 0 4px 14px; color: var(--ink-2); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.grid2 > *, .grid3 > * { min-width: 0; }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; background: var(--panel); }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+.card.potential { border-style: dashed; }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; color: var(--ink-2); }
+.scroll { overflow-x: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.8rem; color: var(--ink-2); align-items: center; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.box { display: inline-block; width: 26px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; border: 1.6px solid var(--ink-2); }
+.box.dash { border-style: dashed; }
+button { font: 500 0.85rem var(--body); color: var(--ink); background: var(--soft); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--ink-3); }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--radio); outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.phase { display: flex; flex-wrap: wrap; gap: 6px; }
+.phase button { font-size: 0.78rem; padding: 4px 9px; min-width: 2.2em; }
+.phase button[aria-current="true"] { background: var(--noc); color: #fff; border-color: var(--noc); }
+.badge { display: inline-block; font: 500 0.7rem/1.5 var(--mono); padding: 0 7px; border-radius: 4px; border: 1px solid currentColor; vertical-align: 2px; margin-left: 6px; white-space: nowrap; }
+.badge.t { color: var(--ok); }
+.badge.e { color: var(--meas); }
+.badge.p { color: var(--ink-3); border-style: dashed; }
+.payload { font: 0.78rem/1.5 var(--mono); background: var(--soft); border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; color: var(--ink); margin: 0; }
+/* architecture diagram */
+.diagram { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+.diagram svg { display: block; width: 100%; min-width: 940px; height: auto; }
+svg text { font-family: var(--mono); }
+.band-l { font: 600 13px var(--display); fill: var(--ink-2); }
+.band-n { font-size: 9.5px; letter-spacing: .06em; fill: var(--ink-3); text-transform: uppercase; }
+.band-t { font-size: 9px; fill: var(--ink-3); font-style: italic; }
+.colhead { font-size: 9.5px; letter-spacing: .1em; fill: var(--ink-3); font-weight: 600; }
+.node { cursor: pointer; transition: opacity .15s; }
+.node .bx { stroke-width: 1.5; }
+.node.sel .bx { stroke-width: 3; }
+.node text.t { font-family: var(--body); font-size: 12.5px; font-weight: 600; fill: var(--ink); }
+.node text.ts { font-family: var(--body); font-size: 11.5px; font-weight: 600; fill: var(--ink); }
+.node text.s { font-size: 9.5px; fill: var(--ink-3); }
+.node text.c { font-size: 9.5px; fill: var(--ink-2); }
+.node text.em { font-size: 11px; font-weight: 600; }
+.dim .node:not(.sel) { opacity: .32; }
+.edge { fill: none; stroke-width: 1.6; opacity: .6; transition: opacity .15s; }
+.edge.on { opacity: 1; stroke-width: 2.8; }
+.dim .edge:not(.on) { opacity: .14; }
+.elabel { font-size: 9.5px; fill: var(--ink-2); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.dim .elabel { opacity: .35; }
+.detail { display: grid; gap: 4px; font-size: 0.9rem; }
+.detail .demo, .comp .demo { color: var(--ink-2); }
+.stephead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.stephead .n { font: 500 0.85rem var(--mono); color: var(--noc); }
+.stephead h3 { font-size: 1.05rem; margin: 0; }
+.comp h3 { font-size: 1.02rem; }
+.comp .io { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.comp .io ul { margin-bottom: 4px; }
+@media (max-width: 560px) { .comp .io { grid-template-columns: 1fr; } h2 { font-size: 1.45rem; } .bench { padding: 14px; } }
+.grouphead { font: 600 1.15rem var(--display); margin: 14px 0 0; display: flex; gap: 10px; align-items: baseline; }
+.grouphead span { font: 500 0.75rem var(--mono); color: var(--ink-3); }
+.series { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.85rem; color: var(--ink-3); }
+.series a { color: var(--radio); }
+.prin { border-top: 3px solid var(--noc); }
+.prin .no { font: 500 0.75rem var(--mono); color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media print { body { background: #fff; } .controls, .phase { display: none; } .bench, .card { break-inside: avoid; } }
+</style>
+</head><body>
+<main>
+<header class="prose">
+  <div class="kicker">NOC Reasoning Agent · Architecture · draft v0.1 · 2026-12-04</div>
+  <h1>An agentic NOC reasoning architecture</h1>
+  <p class="lead">A layered design for automated network operations. Counters flow up into incidents. A cross-domain NOC reasoning agent decides what is wrong and which domain owns it. Domain agents decide how to fix it with that domain's tools, simulate first and verify after. Anything the automation cannot close lands with a human, with the evidence already collected.</p>
+  <p>The oCUDU × AgentRAN demo implements one vertical slice of this architecture, for one fault (narrowband uplink interference), with one domain agent and one control lever. This page generalises that slice. Components the demo has exercised are drawn <b>solid</b>. Components that are emulated by something simpler in the demo are solid with a <b>≈</b> mark. Components that are part of the architecture but not built yet are <b>dashed</b>.</p>
+  <div class="series"><span>Companion pages: <a href="agentran-interference-loop.html">Explainer 08: the interference loop</a> · <a href="agentran-demo-code-map.html">demo code map</a></span></div>
+</header>
+
+<!-- ============================================================ 1. the architecture -->
+<section>
+  <div class="prose">
+    <div class="step">1 · THE ARCHITECTURE</div>
+    <h2>Six layers, two paths, and a way out to humans</h2>
+    <p>The layers follow the protocol stack: network elements at the bottom (L1), the interfaces that reach them (L2), the domain tools and apps that use those interfaces (L3), the domain agents that choose and call the tools (L4), cross-domain NOC reasoning (L5), and human operations at the top (L6). Each layer talks only to the layers next to it.</p>
+    <p>There are two paths through the stack. The <b>observability path</b>, on the right, goes up: network elements export counters, an event data lake stores them, and an incident classifier turns them into incidents for the NOC agent. The <b>control path</b>, on the left, goes down: the NOC agent hands an intent to a domain agent, which calls a tool, which speaks a standard (or vendor) interface to the network element. The two paths only meet in the reasoning layers. A bug in the reasoning can't turn into a write to the network unless it passes through a domain agent's guardrails.</p>
+    <p>A third route leads up to humans. Any agent can stop and open a ticket. Not solving an incident is a valid outcome. Solving it badly is not.</p>
+  </div>
+  <div class="bench">
+    <div class="controls">
+      <div class="seg" role="group" aria-label="View" id="modes"></div>
+    </div>
+    <div class="controls">
+      <button type="button" id="sPrev" aria-label="Previous step">◀ Prev</button>
+      <button type="button" id="sNext" aria-label="Next step">Next ▶</button>
+      <span class="phase" id="steps"></span>
+    </div>
+    <div class="diagram"><svg id="arch" viewBox="0 0 1300 672" role="img" aria-label="Layered agentic NOC architecture: network elements at the bottom, interfaces, domain tools, domain agents, NOC reasoning, human operations at the top; observability path on the right"></svg></div>
+    <div class="legend">
+      <span><span class="box"></span>tested in the demo</span>
+      <span><span class="box"></span>≈ emulated in the demo</span>
+      <span><span class="box dash"></span>potential, not built</span>
+      <span>Lines: solid = exercised, dashed = potential</span>
+    </div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--radio)"></span>network elements, interfaces</span>
+      <span><span class="sw" style="background:var(--tool)"></span>domain tools</span>
+      <span><span class="sw" style="background:var(--ar)"></span>domain agents</span>
+      <span><span class="sw" style="background:var(--twin)"></span>simulation / twin</span>
+      <span><span class="sw" style="background:var(--noc)"></span>NOC reasoning</span>
+      <span><span class="sw" style="background:var(--llm)"></span>model serving</span>
+      <span><span class="sw" style="background:var(--meas)"></span>observability</span>
+      <span><span class="sw" style="background:var(--alarm)"></span>incidents, escalation</span>
+      <span><span class="sw" style="background:var(--human)"></span>humans</span>
+    </div>
+    <div class="card detail" id="detail" aria-live="polite"></div>
+  </div>
+  <p class="cap prose">Explore: click any box for its role, rules and status. The three walk-throughs step one incident through the stack. A is the run the demo verified. B and C use components that are not built yet, to show the escalation routes.</p>
+</section>
+
+<!-- ============================================================ 2. principles -->
+<section>
+  <div class="prose">
+    <div class="step">2 · DESIGN PRINCIPLES</div>
+    <h2>Ten rules the layers follow</h2>
+    <p>These rules hold for every component. The detail cards in section 3 add the rules that apply to just one component.</p>
+  </div>
+  <div class="grid3" id="principles"></div>
+</section>
+
+<!-- ============================================================ 3. components -->
+<section>
+  <div class="prose">
+    <div class="step">3 · THE COMPONENTS</div>
+    <h2>What each component does, and the rules it follows</h2>
+    <p>Each card gives the component's role, what it takes in and gives out, the rules it has to keep, the ways it can be built, and how the demo covers it. The cards are grouped by layer, top to bottom, and the observability path comes after the control path.</p>
+  </div>
+  <div id="components"></div>
+</section>
+
+<!-- ============================================================ 4. contracts -->
+<section>
+  <div class="prose">
+    <div class="step">4 · HAND-OFF CONTRACTS</div>
+    <h2>Four messages hold the architecture together</h2>
+    <p>If the messages between layers are fixed, any component can be replaced: a rule engine by an ensemble of classifier agents, or one LLM by another. These are the four messages that cross a layer boundary. The examples use the values from the demo's RAN-003 run (2026-11-28). The field names are a proposal, not the demo's exact schema.</p>
+  </div>
+  <div class="grid2">
+    <div class="card" style="border-top:3px solid var(--alarm)">
+      <h3>① Incident · classifier → NOC agent</h3>
+      <p class="cap">What is wrong, where, how sure, and why. Opens or updates exactly one incident.</p>
+<pre class="payload">{
+  "incident_id": "INC-0007",
+  "state": "raised",                 // raised | updated | cleared
+  "problem_code": "RAN-003",
+  "title": "Narrowband UL interference",
+  "severity": "MAJOR",               // service impact present
+  "scope": { "domain_hint": ["RAN"], "cells": ["gnb1/cell0"] },
+  "matched": [
+    "interfered range >= 3 PRB  (PRB 20-35, 16 PRB)",
+    "service impact: UL BLER 0.41 > 0.10"
+  ],
+  "probable_causes": ["external narrowband interferer", "..."],
+  "sop": "ran_interference_mitigation",
+  "classifier": { "kind": "rules", "version": "catalogue.yaml@<rev>",
+                  "confidence": 1.0 },
+  "evidence_ref": "lake://cell0/kpm?from=onset-35s"
+}</pre>
+    </div>
+    <div class="card" style="border-top:3px solid var(--noc)">
+      <h3>② Hand-over · NOC agent → domain agent</h3>
+      <p class="cap">A goal with constraints, not a device command. The evidence travels with it.</p>
+<pre class="payload">{
+  "incident_id": "INC-0007",
+  "domain": "RAN",
+  "intent": {
+    "goal": "restore UL SINR and BLER on cell0",
+    "targets": { "ul_bler_max": 0.10 },
+    "constraints": ["common channels unaffected"],
+    "suggestion": "block UL PRBs 20-35"   // optional, non-binding
+  },
+  "evidence": {
+    "interfered_ranges": [[20, 36]],
+    "temporal": "continuous since onset",
+    "ue_share_on_interfered": 0.157
+  },
+  "authority": "act_and_notify",        // see section 5
+  "deadline_s": 300
+}</pre>
+    </div>
+    <div class="card" style="border-top:3px solid var(--ar)">
+      <h3>③ Result · domain agent → NOC agent</h3>
+      <p class="cap">What was done, what was not, what the twin said, and what the counters say now.</p>
+<pre class="payload">{
+  "incident_id": "INC-0007",
+  "outcome": "mitigated",   // resolved | mitigated | not_applicable | escalated
+  "actions": [{ "tool": "set_ul_prb_blocklist",
+                "args": { "ranges": [[20, 36]] }, "applied": true }],
+  "not_applied": ["UL power offset +3 dB: no such lever on this cell"],
+  "twin": null,             // demo has no twin step yet
+  "verify": { "ul_sinr_db": [13.8, 25.8], "ul_bler": [0.41, 0.0],
+              "ul_mcs": [13, 28] },
+  "residual": "interferer still present; closed loop releases PRBs when it clears"
+}</pre>
+    </div>
+    <div class="card potential" style="border-top:3px solid var(--human)">
+      <h3>④ Escalation · any agent → ticketing</h3>
+      <p class="cap">Workable without re-querying. Says why automation stopped and what to try next.</p>
+<pre class="payload">{
+  "incident_id": "INC-0012",
+  "from": "ran-agent",
+  "why_stopped": "NO_LEVER_FOR_ROOT_CAUSE",
+  "route": "noc_engineer",          // or site_engineer
+  "summary": "Same PRB range jammed on 3 neighbour cells, continuous ...",
+  "timeline": ["...onset", "...hand-over", "...interim blocklist", "..."],
+  "evidence": { "prb": [20, 36], "iot_db": 22, "cells": ["c0", "c1", "c4"] },
+  "tried": [{ "action": "block [20,36) on 3 cells", "result": "BLER ok, -9 % UL" }],
+  "twin_results": [{ "option": "block [18,38)", "predicted_ul": "-14 %" }],
+  "current_state": "interim blocklist active on 3 cells",
+  "recommended_next": "spectrum scan near site, PRB 20-35"
+}</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 5. escalation -->
+<section>
+  <div class="prose">
+    <div class="step">5 · WHEN AUTOMATION STOPS</div>
+    <h2>Escalation is a designed outcome, with reason codes</h2>
+    <p>An agent that keeps trying after it has run out of good options is more dangerous than one that stops. So every agent has written stop conditions, and each stop has a reason code. The code goes into the ticket and is counted. A rising count for one code shows where the next tool, SOP or twin model would help most.</p>
+  </div>
+  <div class="bench">
+    <div class="scroll"><table>
+      <thead><tr><th>Reason code</th><th>Raised by</th><th>When</th><th>Example</th></tr></thead>
+      <tbody>
+        <tr><td><code>NO_SOP</code></td><td>NOC agent</td><td>The problem code has no procedure, or the symptoms match none</td><td>A new counter pattern the catalogue does not know</td></tr>
+        <tr><td><code>DOMAIN_UNRESOLVED</code></td><td>NOC agent</td><td>The domain agents asked disagree, or none confirms a cause</td><td>Throughput drop: RAN RF is clean, transport latency is high but within SLA</td></tr>
+        <tr><td><code>BUDGET_EXHAUSTED</code></td><td>NOC agent, domain agent</td><td>The turn, time or tool-call budget ran out before the incident was closed</td><td>20 ReAct turns without a close code</td></tr>
+        <tr><td><code>NO_LEVER_FOR_ROOT_CAUSE</code></td><td>Domain agent</td><td>The cause is outside what any of its tools can change</td><td>An external interferer: blocking PRBs mitigates it but doesn't remove it</td></tr>
+        <tr><td><code>NO_SAFE_OPTION</code></td><td>Domain agent</td><td>The twin predicts no candidate meets the target within the guardrails</td><td>The plan needs 48 PRBs blocked, more than the 40 % cap</td></tr>
+        <tr><td><code>VERIFY_FAILED</code></td><td>Domain agent</td><td>KPIs did not recover after the action, twice; the change was rolled back</td><td>BLER still above 10 % after the settle time</td></tr>
+        <tr><td><code>OUT_OF_AUTHORITY</code></td><td>Any agent</td><td>The best action needs a higher authority level than this problem code allows</td><td>A change on 30 cells, or outside the change window</td></tr>
+        <tr><td><code>PHYSICAL_CAUSE</code></td><td>Any agent</td><td>The evidence points to hardware, power, fibre or the site itself</td><td>VSWR alarm with a sudden RTWP step</td></tr>
+        <tr><td><code>FLAPPING</code></td><td>Classifier, NOC agent</td><td>The same incident has re-opened N times in T</td><td>A jammer that comes back every few minutes after each release</td></tr>
+        <tr><td><code>LOW_CONFIDENCE</code></td><td>Classifier, any agent</td><td>The evidence conflicts, or confidence is below the threshold for this code</td><td>Ensemble classifiers split 50/50 between two problem codes</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="prose">
+    <h3>Authority is set per problem code, not per agent</h3>
+    <p>How far automation may go is configuration, and it can rise as a problem code builds a track record (low twin error, few reverted actions, few escalations a human disagreed with). The levels map loosely onto TM Forum Autonomous Networks levels 2 to 4.</p>
+  </div>
+  <div class="bench">
+    <div class="scroll"><table>
+      <thead><tr><th>Level</th><th>Agents may</th><th>Human role</th><th>Typical use</th></tr></thead>
+      <tbody>
+        <tr><td><b>A0 · observe</b></td><td>Classify, investigate, open a ticket</td><td>Does everything else</td><td>A new problem code; no SOP yet</td></tr>
+        <tr><td><b>A1 · recommend</b></td><td>Investigate, simulate, propose a plan</td><td>Approves each write</td><td>Multi-cell changes; the twin is not trusted for this action type</td></tr>
+        <tr><td><b>A2 · act and notify</b></td><td>Act within guardrails, verify, roll back, report</td><td>Watches and can revert</td><td>RAN-003 PRB blocklist (the demo's hand-over)</td></tr>
+        <tr><td><b>A3 · closed loop</b></td><td>Keep supervising: adapt and undo their own changes as conditions change</td><td>Reviews afterwards</td><td>AgentRAN's 20 s loop that releases PRBs when the jammer stops</td></tr>
+      </tbody>
+    </table></div>
+    <div class="cap">Whatever the level, a human can take ownership of an incident at any time. From then on, agents only monitor and add notes until the human hands the incident back.</div>
+  </div>
+</section>
+
+<!-- ============================================================ 6. timescales -->
+<section>
+  <div class="prose">
+    <div class="step">6 · TIMESCALES</div>
+    <h2>Agents configure the fast loops, they don't sit in them</h2>
+    <p>An LLM turn takes seconds. A dApp has to answer within a slot, and an xApp within a second. So the reasoning layers never replace a control loop. They choose which loop runs, set its parameters and limits, and check its results. That is why L3 holds <i>apps the agent configures</i> as well as <i>tools the agent calls</i>.</p>
+  </div>
+  <div class="bench">
+    <div class="scroll"><table>
+      <thead><tr><th>Who</th><th>Loop time</th><th>In the demo</th><th>Agent's relationship to it</th></tr></thead>
+      <tbody>
+        <tr><td>dApp (in CU/DU)</td><td>&lt; 10 ms</td><td>PHY tap: per-PRB N+I every UL slot, reported every 500 ms</td><td>Deploy, set thresholds</td></tr>
+        <tr><td>xApp (Near-RT RIC)</td><td>10 ms – 1 s</td><td>E2-like shim: KPM report every 1 s, blocklist control</td><td>Call typed tools; set policies</td></tr>
+        <tr><td>rApp (Non-RT RIC / SMO)</td><td>&gt; 1 s</td><td>—</td><td>Call tools; set long-horizon policies</td></tr>
+        <tr><td>Domain agent</td><td>seconds to a minute per decision</td><td>LLM decision 5–11 s, 8 s settle, 20 s closed loop</td><td>—</td></tr>
+        <tr><td>NOC agent</td><td>about a minute per incident</td><td>RAN-003 closed 59 s after the alarm</td><td>—</td></tr>
+        <tr><td>Humans</td><td>minutes to days</td><td>Operator at the dashboard</td><td>Own escalated incidents</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ============================================================ 7. demo mapping -->
+<section>
+  <div class="prose">
+    <div class="step">7 · WHAT THE DEMO VALIDATES</div>
+    <h2>Which part of the architecture is already running</h2>
+    <p>The demo validates the full vertical path for one domain: counters → incident → NOC reasoning → hand-over → domain agent → tool → network element → verification → closed-loop release. It does not yet validate going across domains, the twin, or escalation to humans.</p>
+  </div>
+  <div class="bench">
+    <div class="scroll"><table id="mapTable"></table></div>
+  </div>
+</section>
+
+<!-- ============================================================ 8. open questions -->
+<section>
+  <div class="prose">
+    <div class="step">8 · FOR THE PUBLICATION</div>
+    <h2>How to measure it, and what is still open</h2>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Evaluation metrics</h3>
+      <ul>
+        <li><b>Detection delay:</b> from fault onset to the incident being raised. The demo's persistence is 6 s.</li>
+        <li><b>Time to mitigate / time to close:</b> from the incident to the first verified improvement, and to the close code.</li>
+        <li><b>Auto-resolution rate</b>, per problem code and per authority level.</li>
+        <li><b>Escalation precision:</b> the share of escalations a human agrees were needed. <b>Escalation recall:</b> the share of incidents that should have been escalated and were.</li>
+        <li><b>Harmful-action rate:</b> actions rolled back by the agent or reverted by a human.</li>
+        <li><b>Ticket completeness:</b> fields an engineer had to collect again by hand.</li>
+        <li><b>Twin error:</b> predicted vs measured KPI after each action, per action type.</li>
+        <li><b>Cost:</b> tokens, LLM time and tool calls per incident.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Open questions</h3>
+      <ul>
+        <li><b>Conflicts between domain agents.</b> Two agents change coupled resources: a RAN agent blocks PRBs while the CloudAgent moves the DU. Who arbitrates? This is the agent-level version of O-RAN's conflict mitigation between xApps.</li>
+        <li><b>Combining classifiers.</b> How should an ensemble vote and set its confidence, and when is a single agent better than rules?</li>
+        <li><b>Trusting the twin.</b> How much twin error is acceptable before an action type needs human approval?</li>
+        <li><b>Hand-back protocol.</b> How a human returns an incident to automation with new constraints.</li>
+        <li><b>Reproducibility.</b> LLM output varies: the NOC agent's tool order differs from run to run. Which properties must be invariant, and how are they tested?</li>
+        <li><b>Security.</b> Prompt injection through counters, logs or ticket text; least privilege per tool; signing actions.</li>
+        <li><b>Standard contracts.</b> Can the incident and intent messages map onto 3GPP intent-driven management (TS 28.312) and O-RAN A1 / R1?</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="prose">
+  <div class="step">REFERENCES</div>
+  <h2>Starting points</h2>
+  <p class="cap">Check titles, versions and dates before submission.</p>
+  <ul>
+    <li>O-RAN Alliance WG1, <i>O-RAN Architecture Description</i>.</li>
+    <li>O-RAN Alliance WG3, <i>E2 General Aspects and Principles</i>; <i>E2SM-KPM</i>; <i>E2SM-RC</i>.</li>
+    <li>O-RAN Alliance WG2, <i>Non-RT RIC architecture</i>, <i>A1</i> and <i>R1</i> interface specifications. WG10, <i>O1 interface</i>. WG6, <i>O2 interface</i>.</li>
+    <li>S. D'Oro et al., “dApps: Distributed Applications for Real-Time Inference and Control in O-RAN”, <i>IEEE Communications Magazine</i>, 2022.</li>
+    <li>3GPP TS 28.552 (5G performance measurements), TS 28.312 (intent-driven management), TS 28.104 (management data analytics).</li>
+    <li>TM Forum, Autonomous Networks framework and autonomy levels L0–L5.</li>
+    <li>Model Context Protocol specification (the tool interface between domain agents and apps in the demo).</li>
+    <li>NVIDIA NeMo-Skills, <i>noc-reasoning-agent</i> recipe (prompt, tools and SOPs used by the demo's NOC agent).</li>
+    <li>AgentRAN (domain-agent framework used for the RAN agent).</li>
+  </ul>
+</section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const C = { radio: 'var(--radio)', meas: 'var(--meas)', alarm: 'var(--alarm)', noc: 'var(--noc)', ar: 'var(--ar)', tool: 'var(--tool)',
+  twin: 'var(--twin)', llm: 'var(--llm)', human: 'var(--human)', ok: 'var(--ok)' };
+const ST = { t: 'tested', e: '≈ emulated', p: 'potential' };
+
+/* ================================================================ layers (bands) */
+const BANDS = [
+  { top: 0,   bot: 112, l: 'L6', n: ['Human', 'operations'], t: 'hours' },
+  { top: 112, bot: 232, l: 'L5', n: ['Cross-domain', 'reasoning'], t: 'minutes' },
+  { top: 232, bot: 352, l: 'L4', n: ['Domain', 'agents'], t: 'seconds' },
+  { top: 352, bot: 464, l: 'L3', n: ['Domain tools', 'and apps'], t: 'ms – s' },
+  { top: 464, bot: 540, l: 'L2', n: ['Interfaces'], t: '' },
+  { top: 540, bot: 672, l: 'L1', n: ['Network', 'elements'], t: '' },
+];
+
+/* ================================================================ components
+   x,y,w,h in the 1300×672 viewBox. st: t tested · e emulated · p potential. g: group for section 3. */
+const N = {
+  /* ---------------- L6 human operations */
+  ticket: { x: 130, y: 28, w: 290, h: 58, name: 'Ticketing system', sub: 'ITSM · one place for every escalation', col: 'human', st: 'p', g: 'human',
+    role: 'Where everything the automation does not close ends up. Any agent can open a ticket. Once a human owns a ticket, only a human closes it.',
+    in: ['escalation packages from the NOC agent or any domain agent', 'status updates from engineers'],
+    out: ['assigned ticket with priority and SLA timer', 'an ownership flag that agents read', 'closure notes for post-incident learning'],
+    rules: ['One incident, one ticket. Match on incident id and correlation group, and add to an existing ticket instead of opening a new one.',
+      'An engineer can start work without querying again: evidence, timeline, actions tried and rolled back, twin results, why automation stopped, and the recommended next step.',
+      'While a human owns the incident, agents make no changes for it. They only monitor and add notes until the human hands it back.',
+      'Escalation is a normal outcome and is counted by reason code. It is not a failure.'],
+    approach: 'Use the operator\'s existing ITSM through its API. Agents write a structured body (contract ④) and a summary a person can read.',
+    demo: 'Not in the demo. The NOC agent\'s close code, its resolution text and the dashboard event log are the record.' },
+  noceng: { x: 440, y: 28, w: 160, h: 58, name: 'NOC engineer', sub: 'remote · Tier 2/3', col: 'human', st: 'p', g: 'human',
+    role: 'The remote engineer who owns escalated incidents. Approves actions above the agents\' authority, and can hand an incident back to automation with instructions.',
+    in: ['tickets', 'approval requests', 'operations console'],
+    out: ['decisions and approvals, logged with the incident', 'hand-back instructions to the NOC agent', 'field dispatch'],
+    rules: ['A human decision overrides any agent decision.',
+      'Every approval and override is recorded with the incident, so the learning loop can turn it into a rule or an SOP change.',
+      'A hand-back states the new constraints explicitly, for example "mitigate only; do not release until the site visit".'],
+    demo: 'Played by the person at the dashboard, who runs the NOC agent and switches the closed loop on and off. There is no approval workflow.' },
+  siteeng: { x: 615, y: 28, w: 160, h: 58, name: 'Site engineer', sub: 'field dispatch', col: 'human', st: 'p', g: 'human',
+    role: 'The field engineer, for causes that no software lever can remove: hardware faults, antennas and feeders, power, fibre, and external interferers (spectrum hunting).',
+    in: ['dispatch from the NOC engineer, with the ticket\'s evidence: frequency or PRB range, time pattern, affected cells, likely direction'],
+    out: ['site report and fix, added to the ticket'],
+    rules: ['Dispatch only after the remote options are used up or ruled out.', 'The evidence pack says what to bring and where to look.'],
+    demo: 'None.' },
+  console: { x: 790, y: 28, w: 170, h: 58, name: 'Operations console', sub: 'live view of every agent', col: 'human', st: 't', g: 'human',
+    role: 'Shows people what the automation is doing as it happens: incidents, agent turns, tool calls, decisions, guardrail results and KPIs.',
+    in: ['every event from the agents, classifier and tools'], out: ['operator controls: start, stop, closed loop on or off'],
+    rules: ['Every agent action is an event on one bus. Nothing an agent does is hidden.', 'Operator controls go through the same server and are logged like agent actions.'],
+    demo: 'Tested. demo_server.py on :7870 with SSE /api/events. Pages: overview, counters & alarms, NOC agent, AgentRAN, message flow.' },
+  learn: { x: 990, y: 28, w: 290, h: 58, name: 'Post-incident learning', sub: 'tickets + traces → rules, SOPs, twin', col: 'meas', st: 'p', g: 'human',
+    role: 'Improves the automation itself. Turns closed tickets, agent traces and twin errors into proposed changes: new classifier rules, catalogue counters, SOP edits, twin calibration and regression cases.',
+    in: ['closed tickets and engineer notes', 'agent transcripts', 'twin prediction vs outcome'],
+    out: ['change proposals for the catalogue, SOPs and the twin', 'new evaluation cases'],
+    rules: ['It only proposes. Each change is reviewed and tested before production. A catalogue change comes with a unit test, as in the demo.',
+      'The main signals are escalations a human found unnecessary and agent actions a human reverted.'],
+    demo: 'None. The catalogue\'s unit tests show what a rule change looks like.' },
+
+  /* ---------------- L5 cross-domain reasoning */
+  llm: { x: 130, y: 142, w: 165, h: 64, name: 'LLM serving', sub: 'Nemotron 3 Nano · vLLM', col: 'llm', st: 't', g: 'reason',
+    role: 'Serves models to all the reasoning agents. It is a platform service, not an agent.',
+    in: ['chat completions with tools from every agent'], out: ['reasoning, tool calls, structured answers'],
+    rules: ['Run it on-premises or at the edge, so network data stays inside the operator\'s domain.',
+      'Each agent pins its model, temperature and prompt version. Every prompt and output is logged with the incident.',
+      'Models are chosen per role. For example, a larger model for cross-domain triage and a smaller one for narrow domain decisions. Swapping a model does not change the architecture.'],
+    demo: 'Tested. Nemotron-3-Nano-30B-A3B FP8 on vLLM (OpenAI-compatible API, tool calling, separate reasoning channel), shared by both agents. NOC temperature 0.6, AgentRAN 0.2.' },
+  sop: { x: 315, y: 142, w: 165, h: 64, name: 'SOP & knowledge', sub: 'SOPs · topology · cases', col: 'noc', st: 'e', g: 'reason',
+    role: 'The written knowledge the NOC agent works from: a procedure for each problem code, topology and inventory, site facts and past cases.',
+    in: ['curated SOPs', 'inventory', 'learning proposals (after review)'], out: ['the SOP for the incident\'s problem code', 'site and topology facts'],
+    rules: ['The incident\'s problem code selects the SOP. The LLM does not choose it.', 'SOPs are versioned, and the version used is recorded with the incident.',
+      'A problem code with no SOP is a reason to escalate (NO_SOP).'],
+    demo: '≈ Emulated. The NeMo-Skills NOC recipe\'s SOPs, read in place: ran_interference_mitigation has 8 steps for RAN-003. Site facts are static text.' },
+  noc: { x: 500, y: 142, w: 460, h: 64, name: 'NOC reasoning agent', sub: 'multi-domain triage · what · where · whether · who', col: 'noc', st: 't', g: 'reason',
+    role: 'The first-level reasoner across domains. Given an incident, it decides what is wrong, where (which domain or domains), whether automation should act, and who acts. It never configures a network element itself.',
+    in: ['incident (contract ①)', 'correlated evidence through the catalogue and the lake', 'the SOP', 'topology', 'domain results (contract ③)', 'ticket ownership'],
+    out: ['hand-over intents to one or more domain agents (contract ②)', 'close code and resolution summary', 'or an escalation package (contract ④)'],
+    rules: ['Start from the SOP the incident names. Give a reason for any deviation.',
+      'Collect evidence before the hand-over and send it along, so the domain agent does not start from zero.',
+      'Ask for intents (goal and constraints), not device commands. The domain agent chooses the lever. In the demo, the NOC agent once asked for "MCS 24, ICIC −2 dB" on a cell that has neither.',
+      'One owner per incident. If the scope is unclear, ask several domain agents and reconcile their answers.',
+      'Close only when fresh counters show recovery.',
+      'Work within a budget of turns, time and tool calls. When it runs out, escalate instead of guessing.',
+      'Read-only tools plus the hand-over. No direct write path to the network.'],
+    approach: 'A ReAct loop with tool use guided by the SOP. Across domains, it first correlates: one root incident can lie behind many symptoms, for example one transport link behind many cell alarms. It then hands over to domain agents in parallel or in sequence.',
+    demo: 'Tested. noc_live.py, using the NeMo-Skills recipe\'s prompt and 17 tool schemas, answered from the live network. ReAct loop of up to 20 turns. Only apply_configuration writes, and only through AgentRAN; execute_remote_action is always denied. RAN-003 was closed 59 s after the alarm.',
+    open: 'How to reconcile domain agents that disagree; when to ask in parallel and when in sequence; how much authority each problem code gets.' },
+
+  /* ---------------- L4 domain agents */
+  ran: { x: 130, y: 262, w: 350, h: 60, name: 'RAN domain agent (AgentRAN)', sub: 'intent → RAN levers · guardrails · verify', col: 'ar', st: 't', g: 'domain',
+    role: 'Decides how to fix things in the RAN. It turns a NOC intent into a concrete RAN configuration using the RAN tools, checks it with guardrails (and the twin), applies it, verifies it and keeps supervising it.',
+    in: ['intent and evidence (contract ②)', 'live KPIs through its tools', 'twin predictions'],
+    out: ['calls to xApp, dApp, rApp and vendor tools', 'result for the NOC agent (contract ③)', 'escalation package (contract ④)'],
+    rules: ['Check the NOC agent\'s evidence against live counters before acting.',
+      'Choose only from the levers it actually has. Report anything it was asked for but could not apply.',
+      'Guardrails are code, not prompt text. In the demo: clamp ranges to 0–106, merge overlaps, reject any plan that blocks more than 40 % of PRBs.',
+      'Simulate before pushing when a twin is available. Push only an option that meets the target with margin.',
+      'Verify after a settle time, and roll back if KPIs got worse.',
+      'Escalate when it has no lever, no option is safe, verification fails twice, or the action needs more authority.'],
+    approach: 'sense → decide → guardrails → simulate → act → verify, then closed-loop supervision. The loop also undoes its own changes once the cause goes away.',
+    demo: 'Tested. interference_agent.py, built on AgentRAN BaseAgent and SharedState. One lever, the UL PRB blocklist, through 4 MCP tools. 6 s KPM window, 8 s settle, 20 s closed loop. No twin step yet.' },
+  core: { x: 495, y: 262, w: 105, h: 60, name: 'CoreAgent', sub: '5GC NFs', col: 'ar', st: 'p', g: 'domain',
+    role: 'Domain agent for the 5G core: registration and session failures, UPF load, slice SLAs, signalling storms.',
+    in: ['intent and evidence (contract ②)'], out: ['calls to core tools', 'result or escalation'],
+    rules: ['Same contracts and rules as the RAN agent: intent in, guardrails, twin, verify, then report or escalate.', 'Scaling of network functions goes through the CloudAgent, not directly.'],
+    demo: 'Not built. Open5GS runs in the demo, but no agent manages it.' },
+  transport: { x: 612, y: 262, w: 105, h: 60, name: 'TransportAgent', sub: 'FH · MH · BH', col: 'ar', st: 'p', g: 'domain',
+    role: 'Domain agent for fronthaul, midhaul and backhaul: links down, latency and jitter, loss of PTP timing, congestion.',
+    in: ['intent and evidence (contract ②)'], out: ['calls to transport tools: path recompute, QoS remarking', 'result or escalation'],
+    rules: ['Same contracts and rules as the RAN agent.', 'A timing (PTP) fault affects every RAN cell behind it. Report it to the NOC agent as a likely root cause.'],
+    demo: 'Not built.' },
+  cloud: { x: 729, y: 262, w: 105, h: 60, name: 'CloudAgent', sub: 'O-Cloud · K8s', col: 'ar', st: 'p', g: 'domain',
+    role: 'Domain agent for the O-Cloud that hosts CU, DU and core functions: node failures, CPU isolation, resource exhaustion, failed rollouts.',
+    in: ['intent and evidence (contract ②)'], out: ['calls to cloud tools: scale, reschedule, roll back', 'result or escalation'],
+    rules: ['Same contracts and rules as the RAN agent.', 'Moving a workload is a change for the domain that owns it, so tell that domain agent before doing it.'],
+    demo: 'Not built. The demo runs in Docker on one host.' },
+  twin: { x: 850, y: 262, w: 110, h: 176, name: 'Simulation /', name2: 'digital twin', sub: 'what-if first', col: 'twin', st: 'p', g: 'domain',
+    chips: [['analytical', 'p'], ['ML surrogate', 'p'], ['simulator', 'p'], ['replica', 'p']], chipsV: true,
+    role: 'A sandbox where any domain agent tries candidate actions before pushing one. It is also the record that actual outcomes are compared against.',
+    in: ['current state and history from the lake (calibration)', 'candidate actions', 'time horizon'],
+    out: ['predicted KPIs for each option, with uncertainty', 'guardrail violations', 'a ranking'],
+    rules: ['The twin advises. Guardrails and authority decide.',
+      'Store each prediction with its action, and compare it with the outcome after verification. Track twin error for each action type.',
+      'If twin error drifts past a bound, mark that action type as twin-untrusted. From then on it needs human approval (A1).',
+      'Answer within the incident\'s time budget. If it can\'t, the agent goes on without it and says so.',
+      '"No option meets the target" is a reason to escalate (NO_SAFE_OPTION). It is never a reason to quietly push the least-bad option.'],
+    approach: 'Pick the fidelity the question needs: analytical models (for example the SINR bounds for a PRB blocklist in explainer 08), ML surrogates trained on lake history, system-level simulators, or an emulated replica (the demo\'s own oCUDU and ZMQ stack, re-run with the candidate configuration).',
+    demo: 'Not used. AgentRAN\'s only pre-check is its guardrails. The demo\'s ZMQ stack could itself serve as a replica twin.' },
+
+  /* ---------------- L3 domain tools and apps */
+  xapp: { x: 130, y: 380, w: 82, h: 58, name: 'xApp', sub: 'Near-RT RIC', col: 'tool', st: 'e', g: 'tools',
+    role: 'Near-real-time apps on the Near-RT RIC (10 ms to 1 s loops). They monitor (E2SM-KPM) and control (E2SM-RC) the CU and DU over E2. For the agent they are typed tools to call, and apps whose thresholds and policies it sets, so the fast loop runs without the LLM.',
+    in: ['tool calls and policies from the RAN agent', 'E2 indications'], out: ['E2 control', 'KPM data back to the agent'],
+    rules: ['Each tool is narrow and typed. Read tools and write tools are separate.', 'The app enforces its own limits on top of the agent\'s guardrails.'],
+    demo: '≈ Emulated. MCP server mcp_ocudu.py (get_kpm_snapshot, get / set / clear UL PRB blocklist) over the E2-like shim. Control ends as an oCUDU remote command (prb_blocklist_set), not E2AP.' },
+  dapp: { x: 219, y: 380, w: 82, h: 58, name: 'dApp', sub: 'in CU/DU · RT', col: 'tool', st: 'p', g: 'tools',
+    role: 'Real-time apps (under 10 ms) running in or next to the CU and DU, with access to PHY and MAC data such as IQ samples and per-PRB measurements, over the E3 interface. The agent deploys dApps and sets their parameters; it is far too slow to be inside their loop.',
+    in: ['deployment and parameters from the RAN agent'], out: ['real-time control inside the DU', 'measurements'],
+    rules: ['The agent sets the policy. The dApp acts within it on every slot.'],
+    demo: 'Not built. The PHY tap plugin (per-PRB N+I from the empty DM-RS REs, reported every 500 ms) is a dApp-like data path inside the gNB.' },
+  rapp: { x: 308, y: 380, w: 82, h: 58, name: 'rApp', sub: 'Non-RT RIC', col: 'tool', st: 'p', g: 'tools',
+    role: 'Non-real-time apps on the Non-RT RIC / SMO (over 1 s): configuration and PM over O1, policies to the Near-RT RIC over A1, SMO services over R1. For long-horizon optimisation: energy saving, coverage, neighbour relations, slices.',
+    in: ['tool calls and goals from the RAN agent'], out: ['O1 configuration', 'A1 policies'],
+    rules: ['Use this route for changes that must survive a restart, or that cover many cells.'],
+    demo: 'Not built.' },
+  vendor: { x: 397, y: 380, w: 83, h: 58, name: 'Vendor', sub: 'non-standard', col: 'tool', st: 'p', g: 'tools',
+    role: 'Everything that is not standardised: vendor EMS, CLI, proprietary APIs. Often the only way to reach a feature.',
+    in: ['tool calls from the RAN agent'], out: ['vendor-specific commands'],
+    rules: ['Wrap it behind the same typed-tool interface and guardrails as the standard tools.', 'Label it non-portable, and use the standard route when both exist.'],
+    demo: 'Not a separate tool. In practice, the oCUDU remote command under the E2-like shim is a vendor-specific call.' },
+  coretools: { x: 495, y: 380, w: 105, h: 58, name: 'Core tools', sub: 'NWDAF · NEF · OAM', col: 'tool', st: 'p', g: 'tools',
+    role: 'Analytics and control for the 5G core: NWDAF analytics, NEF exposure, OAM and CM of the network functions.', demo: 'Not built.' },
+  transtools: { x: 612, y: 380, w: 105, h: 58, name: 'Transport tools', sub: 'SDN controller', col: 'tool', st: 'p', g: 'tools',
+    role: 'SDN controller, NETCONF/YANG configuration and gNMI streaming telemetry for the transport network.', demo: 'Not built.' },
+  cloudtools: { x: 729, y: 380, w: 105, h: 58, name: 'Cloud tools', sub: 'O2 · K8s API', col: 'tool', st: 'p', g: 'tools',
+    role: 'O2 infrastructure and deployment management (IMS/DMS) and the Kubernetes API, for the O-Cloud.', demo: 'Not built.' },
+
+  /* ---------------- L2 interfaces */
+  e2: { x: 130, y: 486, w: 82, h: 32, name: 'E2', iface: 1, col: 'radio', st: 'e', g: 'tools',
+    role: 'Near-RT RIC to E2 node (CU/DU). E2SM-KPM for monitoring, E2SM-RC for control.', demo: '≈ Emulated by the E2-like shim: a KPM push over websocket, REST queries, and blocklist control as an oCUDU remote command.' },
+  e3: { x: 219, y: 486, w: 82, h: 32, name: 'E3', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: 'dApp to CU/DU, in real time. Proposed in the dApp research and in O-RAN nGRG study work.', demo: 'Not built.' },
+  o1: { x: 308, y: 486, w: 82, h: 32, name: 'O1 / A1', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: 'O1: management of O-RAN nodes (CM, PM, FM) from the SMO. A1: policies from the Non-RT RIC to the Near-RT RIC.', demo: 'Not built.' },
+  vapi: { x: 397, y: 486, w: 83, h: 32, name: 'vendor API', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: 'Proprietary northbound interfaces, CLIs and EMS APIs.', demo: 'The oCUDU websocket remote command (:8101) plays this role under the shim.' },
+  sbi: { x: 495, y: 486, w: 105, h: 32, name: 'SBI / OAM', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: '5GC service-based interfaces and network-function OAM.', demo: 'Not built.' },
+  netconf: { x: 612, y: 486, w: 105, h: 32, name: 'NETCONF · gNMI', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: 'Transport configuration (NETCONF/YANG) and streaming telemetry (gNMI).', demo: 'Not built.' },
+  o2: { x: 729, y: 486, w: 105, h: 32, name: 'O2 · K8s API', iface: 1, col: 'radio', st: 'p', g: 'tools',
+    role: 'O2: SMO to O-Cloud, for infrastructure and deployment management.', demo: 'Not built.' },
+
+  /* ---------------- L1 network elements */
+  ocudu: { x: 130, y: 568, w: 350, h: 60, name: 'oCUDU gNB · CU + DU', sub: '+ OAI UE over ZMQ RF · n41 TDD 20 MHz', col: 'radio', st: 't', g: 'ne',
+    role: 'The RAN element under control.',
+    in: ['control: PRB blocklist (remote command)'], out: ['UE metrics over websocket', 'per-PRB N+I and PUSCH usage from the PHY tap'],
+    rules: ['The network element enforces its own last line of limits. In the demo, the blocklist never touches common channels (SSB, SIB, RAR, Msg3, PUCCH).'],
+    demo: 'Tested. oCUDU gNB with 106 PRBs, patched with a per-cell UL/DL PRB blocklist in the scheduler and a PHY tap plugin. OAI nr-uesoftmodem over ZMQ RF, with a UL channel emulator that injects the jammer.' },
+  core5g: { x: 495, y: 568, w: 105, h: 60, name: '5G Core', sub: 'Open5GS', col: 'radio', st: 't', g: 'ne',
+    role: 'The core network functions (AMF, SMF, UPF, …).', demo: 'Tested as infrastructure: Open5GS handles the UE\'s attach and session. Its counters are not collected, and no agent manages it.' },
+  transnet: { x: 612, y: 568, w: 105, h: 60, name: 'Transport', sub: 'network', col: 'radio', st: 'p', g: 'ne',
+    role: 'Fronthaul, midhaul and backhaul switches, routers and timing.', demo: 'Not present. All links run inside one host.' },
+  ocloud: { x: 729, y: 568, w: 105, h: 60, name: 'O-Cloud', sub: 'compute hosts', col: 'radio', st: 'p', g: 'ne',
+    role: 'The compute that hosts the virtualised RAN and core.', demo: 'One Docker host; not managed as an O-Cloud.' },
+
+  /* ---------------- observability path (right column) */
+  classifier: { x: 990, y: 136, w: 290, h: 76, name: 'Incident classifier', sub: 'counters → incidents', col: 'alarm', st: 't', g: 'obs',
+    chips: [['rules', 't'], ['agent', 'p'], ['ensemble', 'p']],
+    role: 'Turns continuous streams of counters (and raw alarms) into a few incidents, each with a problem code, scope, severity, evidence and a candidate SOP. It is the only thing that starts the NOC agent.',
+    in: ['subscribed streams from the data lake', 'detection rules from the catalogue', 'healthy baselines'],
+    out: ['incident raised, updated or cleared (contract ①) to the NOC agent'],
+    rules: ['Require persistence before raising and hysteresis before clearing. In the demo: 6 s to raise, 20 s to clear.',
+      'Deduplicate and correlate: one incident per root-cause group, alarm storms suppressed, related symptoms attached.',
+      'Every incident lists the conditions that matched and the counters behind them.',
+      'Every incident carries a confidence and names the classifier or classifiers that produced it.',
+      'Classify from PM counters even when there is no FM alarm. The demo\'s RAN-003 has no alarm feed at all.',
+      'It never acts on the network.'],
+    approach: 'Three forms that can replace each other, all producing the same incident contract. (a) <b>Rules</b> from the catalogue: deterministic and testable, and always on as a floor. (b) A <b>classifier agent</b> (ML or LLM over feature windows) for patterns that rules cannot express. (c) An <b>ensemble</b> of specialist classifiers, per domain or per symptom, plus an aggregator that deduplicates, correlates in time and topology, and votes.',
+    demo: 'Tested in rule form. incident_classifier.py runs the catalogue rules on every 1 s KPM report (8 s window). Problem codes RAN-003, RAN-004, SVC-005 and RAN-018.' },
+  catalogue: { x: 990, y: 262, w: 240, h: 60, name: 'Counter catalogue', sub: 'semantic layer · rules both ways', col: 'meas', st: 't', g: 'obs',
+    role: 'The semantic layer over the lake. For each counter: what it means, its unit, its source and its normal range. For each problem code: the detection rule, probable causes, SOP, and which counters confirm, localise, measure impact, rule out, or check mitigation.',
+    in: ['reviewed changes from learning'], out: ['detection rules to the classifier (counters → problem code)', 'counters grouped by role for investigation (problem code → counters)'],
+    rules: ['Counters are data, not prompt text. Agents never make up counter names.',
+      'Adding a problem code means adding a YAML entry and a test.',
+      'Use standard names (TS 28.552) where they exist.',
+      'The same functions are exposed as a read-only MCP server, so every agent uses one source.'],
+    demo: 'Tested. telemetry/catalogue.yaml has 23 counters and 4 alarm types; catalogue.py provides classify() and correlate(); 10 unit tests; mcp_telemetry.py.' },
+  lake: { x: 990, y: 380, w: 290, h: 138, name: 'Event data lake', sub: 'every domain · time-aligned · keyed by entity', col: 'meas', st: 'e', g: 'obs',
+    chips: [['PM counters', 'e'], ['FM alarms', 'p'], ['CM + changes', 'p'], ['traces · logs', 'p']],
+    role: 'One place where telemetry from every domain arrives, aligned in time and keyed by network entity: PM counters, FM alarms, CM snapshots and change events (including the agents\' own actions), traces and logs.',
+    in: ['telemetry export from all network elements', 'action records from agents and tools'],
+    out: ['push subscriptions for the classifiers', 'queries from the NOC tools (through the catalogue)', 'history for the twin and for learning'],
+    rules: ['One clock and one set of entity ids (cell, site, link, NF, pod) across domains.',
+      'Every change is written as an event, so "what changed just before the onset?" is a single query.',
+      'Agents can only read it.',
+      'Tiered retention: a hot window for classification, history for the twin and for learning.'],
+    approach: 'A streaming bus, a time-series store and object storage, with the catalogue as the schema.',
+    demo: '≈ Emulated. The E2-like shim keeps an in-memory window (8 s for reports, plus a history endpoint), pushes a KPM report every 1 s on /kpm/subscribe, and answers /kpm/snapshot and /kpm/history.' },
+  collect: { x: 990, y: 568, w: 290, h: 60, name: 'Telemetry export', sub: 'KPM · VES · gNMI · PHY tap', col: 'meas', st: 'e', g: 'obs',
+    role: 'Gets the counters out of the network elements: O1 PM files and VES events, E2SM-KPM reports, gNMI streaming, Kubernetes metrics, PHY taps.',
+    in: ['raw measurements in each network element'], out: ['normalised records into the lake'],
+    rules: ['Timestamp at the source.', 'Never block the network element: drop and count, don\'t queue without limit.'],
+    demo: '≈ Emulated. oCUDU metrics over websocket :8101, and the PHY tap\'s per-PRB N+I over UDP :55555 every 500 ms.' },
+};
+
+/* ================================================================ edges
+   st t = exercised, p = potential · bi = both directions · nomark = bus stub */
+const E = [
+  /* observability, up the right */
+  { id: 'ne_col', a: 'ocudu', b: 'collect', d: 'M305 628 L305 648 L1135 648 L1135 628', col: 'meas', st: 't', label: 'PM · per-PRB N+I · UE metrics', lx: 900, ly: 662 },
+  { id: 'core_col', a: 'core5g', b: 'collect', d: 'M580 628 L580 648', col: 'meas', st: 'p', nomark: 1 },
+  { id: 'tn_col', a: 'transnet', b: 'collect', d: 'M697 628 L697 648', col: 'meas', st: 'p', nomark: 1 },
+  { id: 'cl_col', a: 'ocloud', b: 'collect', d: 'M814 628 L814 648', col: 'meas', st: 'p', nomark: 1 },
+  { id: 'col_lake', a: 'collect', b: 'lake', d: 'M1135 568 L1135 518', col: 'meas', st: 't', label: 'ingest', lx: 1142, ly: 547, anchor: 'start' },
+  { id: 'lake_cls', a: 'lake', b: 'classifier', d: 'M1262 380 L1262 212', col: 'meas', st: 't' },
+  { id: 'cat_cls', a: 'catalogue', b: 'classifier', d: 'M1110 262 L1110 212', col: 'meas', st: 't', label: 'detection rules', lx: 1116, ly: 241, anchor: 'start' },
+  { id: 'cat_lake', a: 'catalogue', b: 'lake', d: 'M1110 322 L1110 380', col: 'meas', st: 't', label: 'query by role', lx: 1116, ly: 355, anchor: 'start' },
+  { id: 'lake_twin', a: 'lake', b: 'twin', d: 'M990 420 L960 420', col: 'twin', st: 'p' },
+  { id: 'cls_noc', a: 'classifier', b: 'noc', d: 'M990 166 L960 166', col: 'alarm', st: 't' },
+  { id: 'noc_cat', a: 'noc', b: 'catalogue', d: 'M960 194 L975 194 L975 292 L990 292', col: 'noc', st: 't' },
+  /* reasoning */
+  { id: 'noc_sop', a: 'noc', b: 'sop', d: 'M500 168 L480 168', col: 'noc', st: 't' },
+  { id: 'noc_llm', a: 'noc', b: 'llm', d: 'M510 206 L510 222 L240 222 L240 206', col: 'llm', st: 't' },
+  { id: 'ran_llm', a: 'ran', b: 'llm', d: 'M180 262 L180 206', col: 'llm', st: 't' },
+  /* hand-over, down the left */
+  { id: 'h_ran', a: 'noc', b: 'ran', d: 'M530 206 L530 244 L420 244 L420 262', col: 'noc', st: 't', bi: 1, label: 'intent + evidence ⇅ result', lx: 330, ly: 250 },
+  { id: 'h_core', a: 'noc', b: 'core', d: 'M547 206 L547 262', col: 'noc', st: 'p', bi: 1 },
+  { id: 'h_tn', a: 'noc', b: 'transport', d: 'M664 206 L664 262', col: 'noc', st: 'p', bi: 1 },
+  { id: 'h_cl', a: 'noc', b: 'cloud', d: 'M781 206 L781 262', col: 'noc', st: 'p', bi: 1 },
+  /* what-if bus to the twin */
+  { id: 'twin_oth', a: 'core', b: 'twin', d: 'M580 322 L580 338 M697 322 L697 338 M814 322 L814 338', col: 'twin', st: 'p', nomark: 1 },
+  { id: 'twin_ran', a: 'ran', b: 'twin', d: 'M470 322 L470 338 L850 338', col: 'twin', st: 'p', bi: 1, label: 'what-if', lx: 838, ly: 333, anchor: 'end' },
+  /* agents → tools */
+  { id: 'ran_x', a: 'ran', b: 'xapp', d: 'M171 322 L171 380', col: 'ar', st: 't' },
+  { id: 'ran_d', a: 'ran', b: 'dapp', d: 'M260 322 L260 380', col: 'ar', st: 'p' },
+  { id: 'ran_r', a: 'ran', b: 'rapp', d: 'M349 322 L349 380', col: 'ar', st: 'p' },
+  { id: 'ran_v', a: 'ran', b: 'vendor', d: 'M438 322 L438 380', col: 'ar', st: 'p' },
+  { id: 'core_t', a: 'core', b: 'coretools', d: 'M547 322 L547 380', col: 'ar', st: 'p' },
+  { id: 'tn_t', a: 'transport', b: 'transtools', d: 'M664 322 L664 380', col: 'ar', st: 'p' },
+  { id: 'cl_t', a: 'cloud', b: 'cloudtools', d: 'M781 322 L781 380', col: 'ar', st: 'p' },
+  /* tools → interfaces → network elements */
+  { id: 'x_ne', a: 'xapp', b: 'ocudu', via: 'e2', d: 'M171 438 L171 486 M171 518 L171 568', col: 'radio', st: 't', bi: 1 },
+  { id: 'd_ne', a: 'dapp', b: 'ocudu', via: 'e3', d: 'M260 438 L260 486 M260 518 L260 568', col: 'radio', st: 'p', bi: 1 },
+  { id: 'r_ne', a: 'rapp', b: 'ocudu', via: 'o1', d: 'M349 438 L349 486 M349 518 L349 568', col: 'radio', st: 'p', bi: 1 },
+  { id: 'v_ne', a: 'vendor', b: 'ocudu', via: 'vapi', d: 'M438 438 L438 486 M438 518 L438 568', col: 'radio', st: 'p', bi: 1 },
+  { id: 'ct_ne', a: 'coretools', b: 'core5g', via: 'sbi', d: 'M547 438 L547 486 M547 518 L547 568', col: 'radio', st: 'p', bi: 1 },
+  { id: 'tt_ne', a: 'transtools', b: 'transnet', via: 'netconf', d: 'M664 438 L664 486 M664 518 L664 568', col: 'radio', st: 'p', bi: 1 },
+  { id: 'clt_ne', a: 'cloudtools', b: 'ocloud', via: 'o2', d: 'M781 438 L781 486 M781 518 L781 568', col: 'radio', st: 'p', bi: 1 },
+  /* escalation and humans */
+  { id: 'esc_dom', a: 'ran', b: 'ticket', d: 'M130 292 L118 292 L118 57 L130 57', col: 'alarm', st: 'p', label: 'escalate', lx: 113, ly: 196, rot: 1 },
+  { id: 'esc_noc', a: 'noc', b: 'ticket', d: 'M520 142 L520 124 L380 124 L380 86', col: 'alarm', st: 'p', label: 'escalate', lx: 450, ly: 119 },
+  { id: 't_eng', a: 'ticket', b: 'noceng', d: 'M420 57 L440 57', col: 'human', st: 'p' },
+  { id: 'dispatch', a: 'noceng', b: 'siteeng', d: 'M600 57 L615 57', col: 'human', st: 'p' },
+  { id: 'hum_noc', a: 'noceng', b: 'noc', d: 'M565 86 L565 142', col: 'human', st: 'p', bi: 1, label: 'approve · hand back', lx: 571, ly: 119, anchor: 'start' },
+  { id: 'noc_con', a: 'noc', b: 'console', d: 'M900 142 L900 86', col: 'human', st: 't', label: 'events', lx: 906, ly: 119, anchor: 'start' },
+  { id: 't_learn', a: 'ticket', b: 'learn', d: 'M275 28 L275 14 L1135 14 L1135 28', col: 'human', st: 'p' },
+  { id: 'learn_cls', a: 'learn', b: 'classifier', d: 'M1135 86 L1135 136', col: 'meas', st: 'p', label: 'rules · SOPs', lx: 1141, ly: 104, anchor: 'start' },
+];
+
+/* ================================================================ walk-throughs */
+const MODES = [
+  { id: 'explore', label: 'Explore' },
+  { id: 'A', label: 'A · Resolved automatically (tested)' },
+  { id: 'B', label: 'B · Domain agent escalates' },
+  { id: 'C', label: 'C · NOC agent escalates' },
+];
+const SCEN = {
+  A: [
+    { t: 'Counters leave the cell', n: ['ocudu', 'collect', 'lake'], e: ['ne_col', 'col_lake'],
+      x: 'A jammer at +25 dB INR sits on UL PRBs 20–35. The gNB\'s PHY tap measures noise plus interference per PRB every UL slot, even inside the UE\'s own allocation (on the empty DM-RS REs), and reports every 500 ms. UE metrics stream over a websocket. The E2-like shim, standing in for the data lake, keeps an 8 s window and subtracts a per-PRB clean baseline to get IoT.' },
+    { t: 'The classifier forms an incident', n: ['lake', 'catalogue', 'classifier'], e: ['lake_cls', 'cat_cls'],
+      x: 'The shim pushes a KPM report every second. The rule-based classifier runs every catalogue detection rule on it. RAN-003 matches: an interfered range of 16 PRBs, and service impact (UL BLER 41 %, SINR 13.8 dB against 25.3 dB when clean). It has held for 6 s, so the incident is raised as MAJOR, with problem code, probable causes, the SOP and the conditions that matched.' },
+    { t: 'NOC triage', n: ['classifier', 'noc', 'sop', 'llm'], e: ['cls_noc', 'noc_sop', 'noc_llm'],
+      x: 'The incident starts a NOC session. The problem code selects the SOP ran_interference_mitigation (8 steps). The NOC agent runs a ReAct loop on Nemotron with the recipe\'s 17 tools, answered from the live network. Its first decision: this is a RAN problem, and RF evidence is needed.' },
+    { t: 'Correlated evidence', n: ['noc', 'catalogue', 'lake'], e: ['noc_cat', 'cat_lake'],
+      x: 'The NOC tools call catalogue.correlate() for RAN-003. It fetches the counters mapped to RAN-003 and compares each with its value in the 35 s before the onset. They come back grouped by role: confirm and localise (interfered PRBs 20–35, IoT), impact (SINR, MCS, BLER, rate) and rule out (resource health). The LLM never has to guess a counter name.' },
+    { t: 'Hand-over to the RAN domain agent', n: ['noc', 'ran'], e: ['h_ran'],
+      x: 'apply_configuration becomes a hand-over (contract ②): an intent to block UL PRBs 20–35, plus the evidence (interfered ranges, temporal pattern, UE share on those PRBs). The NOC agent says what to achieve. The RAN agent decides how, using the levers it actually has.' },
+    { t: 'Simulate the options (not in the demo yet)', n: ['ran', 'twin', 'lake'], e: ['twin_ran', 'lake_twin'],
+      x: 'In the architecture, the RAN agent now asks the twin for options: block [20,36); block [18,38) with guard PRBs; do nothing. The twin returns predicted SINR and UL rate for each. In the demo this step is skipped, and the guardrails are the only pre-check. The analytical SINR bounds in explainer 08 show what a first, lowest-fidelity twin could compute.' },
+    { t: 'Act through the xApp tool', n: ['ran', 'llm', 'xapp', 'e2', 'ocudu'], e: ['ran_llm', 'ran_x', 'x_ne'],
+      x: 'AgentRAN checks the evidence against live counters, and Nemotron proposes the blocklist [[20,36)]. The guardrails in code clamp it, merge overlaps and check the 40 % cap. The MCP tool set_ul_prb_blocklist goes through the E2-like shim and becomes an oCUDU remote command. The scheduler stops placing PUSCH on PRBs 20–35.' },
+    { t: 'Verify and report back', n: ['ocudu', 'collect', 'lake', 'ran', 'noc', 'console'], e: ['ne_col', 'col_lake', 'x_ne', 'h_ran', 'noc_con'],
+      x: 'After an 8 s settle, AgentRAN reads the KPIs again: SINR 13.8 → 25.8 dB, MCS 13 → 28, BLER 41 % → 0 %. The result (contract ③) goes back to the NOC agent, including what it did not apply: the "+3 dB UL power offset" the NOC agent also asked for. The NOC agent checks recovery and closes with RAN-003, 59 s after the alarm. Every step appeared live on the console.' },
+    { t: 'Supervise, then release', n: ['ran', 'xapp', 'ocudu'], e: ['ran_x', 'x_ne'],
+      x: 'AgentRAN stays in closed loop, re-checking every 20 s (authority A3). When the jammer stops, its next check sees clean counters and clears the blocklist. The incident clears after 20 s of clean reports. The UE returns to all 106 PRBs.' },
+  ],
+  B: [
+    { t: 'Incident on several cells', n: ['ocudu', 'collect', 'lake', 'catalogue', 'classifier', 'noc'], e: ['ne_col', 'col_lake', 'lake_cls', 'cat_cls', 'cls_noc'],
+      x: 'RAN-003 is raised on three neighbouring cells, on the same PRB range, continuously, day and night. An ensemble classifier would group them into one incident with the hypothesis "external source". A rules-only classifier raises three incidents and relies on the NOC agent to correlate them.' },
+    { t: 'Hand-over with the pattern', n: ['noc', 'catalogue', 'ran'], e: ['noc_cat', 'h_ran'],
+      x: 'The NOC agent correlates the evidence (same PRBs, same time pattern, neighbouring sites) and hands over to the RAN agent. The intent: mitigate on all three cells, and report whether the cause is in the network.' },
+    { t: 'The twin finds no full fix', n: ['ran', 'twin', 'lake'], e: ['twin_ran', 'lake_twin'],
+      x: 'The twin compares the options. Blocking [20,36) restores BLER but costs about 9 % of UL capacity on each cell. A wider block with guard PRBs costs about 14 %. No option removes the interferer. So the best the RAN agent can do is mitigate.' },
+    { t: 'Interim mitigation within authority', n: ['ran', 'xapp', 'e2', 'ocudu'], e: ['ran_x', 'x_ne'],
+      x: 'Its authority (A2) allows the interim blocklist. It applies it, verifies BLER, and keeps the closed loop running.' },
+    { t: 'Escalate: no lever for the root cause', n: ['ran', 'ticket'], e: ['esc_dom'],
+      x: 'The RAN agent opens a ticket (contract ④) with reason NO_LEVER_FOR_ROOT_CAUSE. It includes the PRB range and IoT, the cells affected, the time pattern, the interim mitigation and what it costs, the twin results and a recommendation: a spectrum scan near the sites. The NOC agent is told, and marks the incident as mitigated and escalated.' },
+    { t: 'Human route', n: ['ticket', 'noceng', 'siteeng'], e: ['t_eng', 'dispatch'],
+      x: 'The NOC engineer reads the ticket, agrees, and sends a site engineer with a spectrum analyser to the right band. Agents stop changing anything for this incident and only monitor, though the interim blocklist stays in place.' },
+    { t: 'Learn from it', n: ['ticket', 'learn', 'classifier'], e: ['t_learn', 'learn_cls'],
+      x: 'The field finds an illegal repeater. When the ticket closes, learning proposes a new rule: "same interfered PRB range on 3 or more neighbouring cells → external interference; open a spectrum ticket at once". It also proposes an SOP step. Both are reviewed and tested before use.' },
+  ],
+  C: [
+    { t: 'One correlated incident, two hypotheses', n: ['lake', 'classifier', 'noc'], e: ['lake_cls', 'cls_noc'],
+      x: 'DL throughput drops on 8 cells of one site cluster, and transport latency rises. An ensemble classifier groups this into one incident with two hypotheses, RAN capacity (0.5) and transport (0.4), and a low confidence.' },
+    { t: 'The NOC agent asks three domains', n: ['noc', 'ran', 'transport', 'core'], e: ['h_ran', 'h_tn', 'h_core'],
+      x: 'With the scope unclear, the NOC agent hands over to the RAN, Transport and Core agents in parallel. Each gets the same evidence and the question "is the cause in your domain?". The authority is A0 (investigate only), because the cause is not known.' },
+    { t: 'No domain confirms a cause', n: ['ran', 'transport', 'core', 'xapp', 'transtools', 'coretools'], e: ['ran_x', 'tn_t', 'core_t'],
+      x: 'RAN: RF is clean and PRB load is normal; no lever applies. Transport: latency is higher but within SLA, with no link or timing fault. Core: UPF load is normal. Each answers "not_applicable", with its evidence.' },
+    { t: 'Escalate with ranked hypotheses', n: ['noc', 'sop', 'ticket'], e: ['noc_sop', 'esc_noc'],
+      x: 'No SOP covers this combination of symptoms, and the budget for the incident is running out. The NOC agent escalates with DOMAIN_UNRESOLVED. The ticket carries the three domain reports, the remaining hypotheses ranked, and the queries it would run next.' },
+    { t: 'A human takes ownership', n: ['ticket', 'noceng', 'noc'], e: ['t_eng', 'hum_noc'],
+      x: 'The NOC engineer takes ownership. Agents only monitor and add notes. The engineer finds a misconfigured QoS policy on an aggregation router after a planned change. They fix it, then hand the incident back to the NOC agent with "verify recovery and close". The change event, once it is in the lake, would have been the first thing to check. Learning picks that up.' },
+  ],
+};
+
+/* ================================================================ drawing */
+let mode = 'explore', stepIx = 0, selNode = 'noc';
+const touches = (e, id) => e.a === id || e.b === id || e.via === id;
+
+function nodeSvg(id, n, on) {
+  const col = C[n.col], dash = n.st === 'p' ? ' stroke-dasharray="5 4"' : '';
+  const fill = n.st === 'p' ? 'var(--bg)' : 'var(--panel)';
+  let s = `<g class="node${on ? ' sel' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${esc((n.name + ' ' + (n.name2 || '')).trim())}, ${ST[n.st]}">`;
+  const cx = n.x + n.w / 2;
+  if (n.iface) {
+    s += `<rect class="bx" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="16" style="fill:${fill};stroke:${col}"${dash}/>`
+      + `<text class="c" x="${cx}" y="${n.y + n.h / 2 + 3.5}" text-anchor="middle" style="font-weight:600">${esc(n.name)}</text>`;
+  } else {
+    s += `<rect class="bx" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7" style="fill:${fill};stroke:${col}"${dash}/>`
+      + `<rect x="${n.x + 1}" y="${n.y + 1}" width="${n.w - 2}" height="4" rx="2" style="fill:${col}" opacity="${n.st === 'p' ? .45 : 1}"/>`;
+    const small = n.w < 120, cls = small ? 'ts' : 't';
+    let ty = n.y + (n.chips ? 22 : n.h / 2 + 1);
+    s += `<text class="${cls}" x="${cx}" y="${ty}" text-anchor="middle">${esc(n.name)}</text>`;
+    if (n.name2) { ty += 15; s += `<text class="${cls}" x="${cx}" y="${ty}" text-anchor="middle">${esc(n.name2)}</text>`; }
+    s += `<text class="s" x="${cx}" y="${ty + 15}" text-anchor="middle">${esc(n.sub)}</text>`;
+    if (n.st === 'e') s += `<text class="em" x="${n.x + n.w - 8}" y="${n.y + 18}" text-anchor="end" style="fill:${col}">≈</text>`;
+    if (n.chips) {
+      if (n.chipsV) {
+        n.chips.forEach(([t, st], i) => {
+          const y = n.y + 66 + i * 26;
+          s += `<rect x="${n.x + 10}" y="${y}" width="${n.w - 20}" height="20" rx="4" style="fill:none;stroke:${col}"${st === 'p' ? ' stroke-dasharray="3 3"' : ''}/>`
+            + `<text class="c" x="${cx}" y="${y + 13.5}" text-anchor="middle">${esc(t)}</text>`;
+        });
+      } else {
+        const cols = n.chips.length === 4 ? 2 : n.chips.length, gap = 8, cw = (n.w - 20 - gap * (cols - 1)) / cols;
+        n.chips.forEach(([t, st], i) => {
+          const r = Math.floor(i / cols), c = i % cols, x = n.x + 10 + c * (cw + gap), y = n.y + (n.chips.length === 4 ? 58 : 48) + r * 28;
+          s += `<rect x="${x}" y="${y}" width="${cw}" height="20" rx="4" style="fill:none;stroke:${col}"${st === 'p' ? ' stroke-dasharray="3 3"' : ''}/>`
+            + `<text class="c" x="${x + cw / 2}" y="${y + 13.5}" text-anchor="middle">${esc(t)}${st !== 'p' ? (st === 'e' ? ' ≈' : ' ✓') : ''}</text>`;
+        });
+      }
+    }
+  }
+  return s + '</g>';
+}
+
+function draw() {
+  const step = mode === 'explore' ? null : SCEN[mode][stepIx];
+  const onNodes = new Set(step ? step.n : [selNode]);
+  const onEdges = new Set(step ? step.e : E.filter(e => touches(e, selNode)).map(e => e.id));
+  if (step) E.forEach(e => { if (onEdges.has(e.id) && e.via) onNodes.add(e.via); });
+
+  let s = '<defs>' + Object.entries(C).map(([k, v]) =>
+    `<marker id="ah-${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" style="fill:${v}"/></marker>`).join('') + '</defs>';
+  BANDS.forEach((b, i) => {
+    s += `<rect x="0" y="${b.top}" width="1300" height="${b.bot - b.top}" style="fill:${i % 2 ? 'var(--soft)' : 'transparent'}" opacity=".55"/>`;
+    let y = b.top + 22;
+    s += `<text class="band-l" x="14" y="${y}">${b.l}</text>`;
+    b.n.forEach(line => { y += 14; s += `<text class="band-n" x="14" y="${y}">${esc(line)}</text>`; });
+    if (b.t) { y += 14; s += `<text class="band-t" x="14" y="${y}">${esc(b.t)}</text>`; }
+  });
+  s += `<text class="colhead" x="1284" y="128" text-anchor="end">OBSERVABILITY PATH ↑</text>`;
+  E.forEach(e => {
+    const on = onEdges.has(e.id), col = C[e.col];
+    s += `<path class="edge${on ? ' on' : ''}" d="${e.d}" style="stroke:${col}"${e.st === 'p' ? ' stroke-dasharray="6 4"' : ''}`
+      + (e.nomark ? '' : ` marker-end="url(#ah-${e.col})"`) + (e.bi ? ` marker-start="url(#ah-${e.col})"` : '') + '/>';
+  });
+  E.forEach(e => {
+    if (!e.label) return;
+    const tr = e.rot ? ` transform="rotate(-90 ${e.lx} ${e.ly})"` : '';
+    s += `<text class="elabel" x="${e.lx}" y="${e.ly}" text-anchor="${e.rot ? 'middle' : (e.anchor || 'middle')}"${tr}>${esc(e.label)}</text>`;
+  });
+  Object.entries(N).forEach(([id, n]) => { s += nodeSvg(id, n, onNodes.has(id)); });
+  const svg = $('arch');
+  svg.innerHTML = s;
+  svg.classList.toggle('dim', !!step);
+  svg.querySelectorAll('.node').forEach(g => {
+    const pick = () => { mode = 'explore'; selNode = g.dataset.id; render(); };
+    g.addEventListener('click', pick);
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+  });
+}
+
+function badge(st) { return `<span class="badge ${st}">${ST[st]}</span>`; }
+function compHtml(id, n, full) {
+  const name = (n.name + (n.name2 ? ' ' + n.name2 : '')).replace('/ ', '/ ');
+  let h = `<h3 style="color:${C[n.col]}">${esc(name)}${badge(n.st)}</h3><p>${esc(n.role)}</p>`;
+  if (n.in || n.out) h += `<div class="io"><div><h4>Takes in</h4><ul>${(n.in || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`
+    + `<div><h4>Gives out</h4><ul>${(n.out || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>`;
+  if (n.rules) h += `<h4>Rules</h4><ul>${n.rules.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  if (n.approach) h += `<h4>Approach</h4><p>${n.approach.includes('<b>') ? n.approach : esc(n.approach)}</p>`;
+  if (n.open && full) h += `<h4>Open</h4><p>${esc(n.open)}</p>`;
+  h += `<p class="demo"><b>In the demo:</b> ${esc(n.demo)}</p>`;
+  return h;
+}
+
+function renderDetail() {
+  const d = $('detail');
+  if (mode === 'explore') { d.innerHTML = compHtml(selNode, N[selNode], true); return; }
+  const st = SCEN[mode][stepIx], tot = SCEN[mode].length;
+  const pot = st.e.filter(id => E.find(e => e.id === id).st === 'p').length;
+  d.innerHTML = `<div class="stephead"><span class="n">${mode} · ${stepIx + 1} / ${tot}</span><h3>${esc(st.t)}</h3>`
+    + (pot ? `<span class="badge p">${pot === st.e.length ? 'potential path' : 'partly potential'}</span>` : `<span class="badge t">exercised in the demo</span>`) + `</div>`
+    + `<p style="margin:0">${esc(st.x)}</p>`;
+}
+
+function renderControls() {
+  $('modes').innerHTML = MODES.map(m => `<button type="button" data-m="${m.id}" aria-pressed="${m.id === mode}">${esc(m.label)}</button>`).join('');
+  $('modes').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { mode = b.dataset.m; stepIx = 0; render(); }));
+  const ex = mode === 'explore';
+  $('sPrev').disabled = ex || stepIx === 0;
+  $('sNext').disabled = ex || stepIx === SCEN[mode].length - 1;
+  $('steps').innerHTML = ex ? '<span class="cap">Pick a walk-through to step through an incident, or click a box.</span>'
+    : SCEN[mode].map((s, i) => `<button type="button" data-i="${i}" aria-current="${i === stepIx}" title="${esc(s.t)}">${i + 1}</button>`).join('');
+  $('steps').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { stepIx = +b.dataset.i; render(); }));
+}
+function render() { renderControls(); draw(); renderDetail(); }
+$('sPrev').addEventListener('click', () => { if (stepIx > 0) { stepIx--; render(); } });
+$('sNext').addEventListener('click', () => { if (mode !== 'explore' && stepIx < SCEN[mode].length - 1) { stepIx++; render(); } });
+document.addEventListener('keydown', ev => {
+  if (mode === 'explore' || ev.target.closest('input, textarea')) return;
+  if (ev.key === 'ArrowRight') $('sNext').click();
+  if (ev.key === 'ArrowLeft') $('sPrev').click();
+});
+
+/* ================================================================ principles */
+const PRIN = [
+  ['Separate what from how', 'The NOC agent decides what is wrong, where, whether to act, and who acts. Domain agents decide how. Tools execute. Each layer talks only to the layers next to it.'],
+  ['Observe up, act down', 'The data path (network element → lake → classifier → NOC agent) and the control path (NOC agent → domain agent → tool → interface → network element) are separate. Reasoning cannot write to the network without going through a domain agent.'],
+  ['Counters are data, not prompt', 'Which counters matter for a problem code lives in a versioned catalogue that classifiers and agents read. No agent makes up a counter name.'],
+  ['Guardrails are code', 'Every write passes a deterministic check at the layer that makes it: the domain agent\'s guardrails, the app\'s limits, the network element\'s own limits.'],
+  ['Simulate before push, verify after', 'A domain agent tries options in the twin, pushes only one that meets the target with margin, checks fresh counters after a settle time, and rolls back if things got worse.'],
+  ['Evidence travels with the work', 'Every hand-over, result and ticket carries the evidence collected so far. No layer has to find out again what the previous one already knew.'],
+  ['Escalation is a first-class outcome', 'Each agent has explicit stop conditions and reason codes. Not solving is acceptable. Pushing a change it is not confident in is not.'],
+  ['Authority per problem code', 'How far automation may go (observe, recommend, act and notify, closed loop) is configuration. It rises with a track record and drops when the twin is not trusted.'],
+  ['Everything is an event', 'Incidents, agent turns, tool calls, decisions, changes and twin predictions are all logged on one stream. Audit, the console and learning all read that stream.'],
+  ['Standard interfaces first', 'E2, E3, O1, A1, O2, NETCONF/gNMI where they exist. Vendor tools sit behind the same typed-tool wrapper and guardrails, and are labelled non-portable.'],
+];
+$('principles').innerHTML = PRIN.map(([t, x], i) => `<div class="card prin"><div class="no">P${i + 1}</div><h3>${esc(t)}</h3><p>${esc(x)}</p></div>`).join('');
+
+/* ================================================================ component cards */
+const GROUPS = [
+  ['human', 'L6 · Human operations', 'tickets, engineers, console, learning'],
+  ['reason', 'L5 · Cross-domain reasoning', 'NOC agent, SOPs, model serving'],
+  ['domain', 'L4 · Domain agents and the twin', 'RAN (tested), Core, Transport, Cloud, simulation'],
+  ['tools', 'L3 / L2 · Domain tools, apps and interfaces', 'xApp, dApp, rApp, vendor tools; E2, E3, O1/A1 …'],
+  ['ne', 'L1 · Network elements', ''],
+  ['obs', 'Observability path', 'telemetry export → event data lake → catalogue → incident classifier'],
+];
+$('components').innerHTML = GROUPS.map(([g, t, sub]) => {
+  const items = Object.entries(N).filter(([, n]) => n.g === g);
+  const big = items.filter(([, n]) => n.rules), small = items.filter(([, n]) => !n.rules);
+  return `<div class="grouphead">${esc(t)}<span>${esc(sub)}</span></div>`
+    + (big.length ? `<div class="grid2" style="margin-top:10px">${big.map(([id, n]) => `<article class="card comp${n.st === 'p' ? ' potential' : ''}" id="c-${id}" style="border-top:3px solid ${C[n.col]}">${compHtml(id, n, true)}</article>`).join('')}</div>` : '')
+    + (small.length ? `<div class="scroll" style="margin-top:10px"><table><thead><tr><th>Component</th><th>Status</th><th>Role</th><th>In the demo</th></tr></thead><tbody>`
+      + small.map(([, n]) => `<tr><td><b>${esc(n.name + (n.name2 ? ' ' + n.name2 : ''))}</b></td><td>${badge(n.st)}</td><td>${esc(n.role)}</td><td>${esc(n.demo)}</td></tr>`).join('')
+      + '</tbody></table></div>' : '');
+}).join('');
+
+/* ================================================================ demo mapping table */
+const ORDER = ['classifier', 'catalogue', 'lake', 'collect', 'noc', 'sop', 'llm', 'ran', 'twin', 'xapp', 'dapp', 'e2', 'ocudu', 'core5g', 'console', 'ticket', 'core', 'transport', 'cloud'];
+$('mapTable').innerHTML = '<thead><tr><th>Component</th><th>Status</th><th>How the demo covers it</th></tr></thead><tbody>'
+  + ORDER.map(id => { const n = N[id]; return `<tr><td>${esc(n.name + (n.name2 ? ' ' + n.name2 : ''))}</td><td>${badge(n.st)}</td><td>${esc(n.demo)}</td></tr>`; }).join('')
+  + '</tbody>';
+
+render();
+</script>
+</body></html>
